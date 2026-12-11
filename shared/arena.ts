@@ -11,7 +11,7 @@ export const ARENA_BOUNDS = {
 
 export const GAME_CONSTANTS = {
   PLAYER_SPEED: 13.5,
-  PLAYER_SLOW_SPEED: 6.75, // When slowed by mud
+  PLAYER_SLOW_SPEED: 6.75, // Saat terkena efek lumpur
   PLAYER_RADIUS: 1.1,
   RESPAWN_SHIELD_SECONDS: 3.0,
   FREEZE_IMMUNITY_SECONDS: 3.0,
@@ -24,6 +24,7 @@ export const GAME_CONSTANTS = {
   POTION_RECOVERY_LIVES: 1,
   MAX_PLAYERS_PER_ROOM: 40,
   MIN_BOTS: 4,
+  STONE_MAX_BOUNCES: 3,
 };
 
 export interface ArenaZone {
@@ -36,203 +37,221 @@ export interface ArenaZone {
 }
 
 export const ARENA_ZONES: ArenaZone[] = [
-  { id: 'desa', name: 'Desa Petualang', centerX: 0, centerZ: 0, radius: 45, groundColor: '#65a30d' },
-  { id: 'hutan', name: 'Hutan Rimba Blocky', centerX: -60, centerZ: -60, radius: 45, groundColor: '#22c55e' },
-  { id: 'salju', name: 'Lembah Salju Kristal', centerX: 60, centerZ: -60, radius: 45, groundColor: '#f1f5f9' },
-  { id: 'gurun', name: 'Gurun Piramida Emas', centerX: -60, centerZ: 60, radius: 45, groundColor: '#facc15' },
-  { id: 'batu', name: 'Benteng Bukit Batu', centerX: 60, centerZ: 60, radius: 45, groundColor: '#94a3b8' },
-  { id: 'danau', name: 'Danau Kristal Biru', centerX: 0, centerZ: -55, radius: 28, groundColor: '#0ea5e9' },
+  { id: 'desa', name: 'Persimpangan Bobolan Tengah', centerX: 0, centerZ: 0, radius: 42, groundColor: '#65a30d' },
+  { id: 'hutan', name: 'Ngarai Tebing Rimba', centerX: -62, centerZ: -62, radius: 48, groundColor: '#22c55e' },
+  { id: 'salju', name: 'Ngarai Tebing Salju', centerX: 62, centerZ: -62, radius: 48, groundColor: '#f1f5f9' },
+  { id: 'gurun', name: 'Ngarai Tebing Gurun', centerX: -62, centerZ: 62, radius: 48, groundColor: '#facc15' },
+  { id: 'batu', name: 'Ngarai Benteng Batu', centerX: 62, centerZ: 62, radius: 48, groundColor: '#94a3b8' },
+  { id: 'danau', name: 'Celah Danau Kristal', centerX: 0, centerZ: -55, radius: 24, groundColor: '#0ea5e9' },
 ];
 
 /**
- * Jaringan Jalan Berkelok-Kelok yang menghubungkan seluruh bioma arena
- * sehingga peta terasa hidup seperti dunia petualangan (bukan lahan datar kosong).
+ * Sirkuit Arena Balapan Tebing Berkelok-Kelok + Jalan Tengah (Bobolan)
+ * yang saling terhubung dari satu jalur ke jalur lain melalui celah tebing batu.
  */
 export const WINDING_ROADS: WindingRoad[] = [
   {
-    id: 'road_north_south',
-    name: 'Jalan Berkelok Utama',
-    width: 6.2,
+    id: 'road_canyon_north',
+    name: 'Lintasan Tebing Utara',
+    width: 7.5,
     style: 'cobble',
     points: [
-      { x: -12, z: -105 },
-      { x: 18, z: -92 },
-      { x: 34, z: -64 },
-      { x: 26, z: -34 },
-      { x: -6, z: -16 },
-      { x: 0, z: 0 },
-      { x: 14, z: 12 },
-      { x: -12, z: 32 },
-      { x: -26, z: 58 },
-      { x: -8, z: 86 },
-      { x: 16, z: 104 },
+      { x: -92, z: -48 },
+      { x: -82, z: -86 },
+      { x: -42, z: -96 },
+      { x: 0, z: -84 },
+      { x: 44, z: -96 },
+      { x: 84, z: -84 },
+      { x: 96, z: -44 },
     ],
   },
   {
-    id: 'road_west_east',
-    name: 'Jalur Rimba ke Salju',
-    width: 5.6,
-    style: 'dirt',
-    points: [
-      { x: -104, z: -76 },
-      { x: -82, z: -56 },
-      { x: -50, z: -36 },
-      { x: -28, z: -10 },
-      { x: 0, z: 0 },
-      { x: 30, z: -12 },
-      { x: 54, z: -38 },
-      { x: 84, z: -56 },
-      { x: 102, z: -82 },
-    ],
-  },
-  {
-    id: 'road_south_loop',
-    name: 'Jalur Gurun ke Benteng Batu',
-    width: 5.6,
+    id: 'road_canyon_south',
+    name: 'Lintasan Tebing Selatan',
+    width: 7.5,
     style: 'sand_trail',
     points: [
-      { x: -102, z: 72 },
-      { x: -78, z: 88 },
-      { x: -46, z: 72 },
-      { x: -14, z: 62 },
-      { x: 18, z: 76 },
-      { x: 46, z: 60 },
-      { x: 78, z: 86 },
-      { x: 102, z: 66 },
+      { x: -92, z: 48 },
+      { x: -82, z: 86 },
+      { x: -42, z: 96 },
+      { x: 0, z: 84 },
+      { x: 44, z: 96 },
+      { x: 84, z: 84 },
+      { x: 96, z: 44 },
     ],
   },
   {
-    id: 'road_west_flank',
-    name: 'Jalur Barat Berliku',
-    width: 5.0,
+    id: 'road_canyon_west',
+    name: 'Lintasan S-Bend Barat',
+    width: 7.0,
     style: 'dirt',
     points: [
-      { x: -82, z: -56 },
-      { x: -94, z: -24 },
-      { x: -74, z: 4 },
-      { x: -92, z: 34 },
-      { x: -78, z: 88 },
+      { x: -92, z: -48 },
+      { x: -100, z: -18 },
+      { x: -80, z: 0 },
+      { x: -100, z: 22 },
+      { x: -92, z: 48 },
     ],
   },
   {
-    id: 'road_east_flank',
-    name: 'Jalur Timur Berliku',
-    width: 5.0,
+    id: 'road_canyon_east',
+    name: 'Lintasan S-Bend Timur',
+    width: 7.0,
     style: 'snow_trail',
     points: [
-      { x: 84, z: -56 },
-      { x: 96, z: -24 },
-      { x: 74, z: 6 },
-      { x: 94, z: 36 },
-      { x: 78, z: 86 },
+      { x: 96, z: -44 },
+      { x: 100, z: -16 },
+      { x: 80, z: 0 },
+      { x: 100, z: 20 },
+      { x: 96, z: 44 },
+    ],
+  },
+  {
+    id: 'road_bobolan_we',
+    name: 'Jalan Tengah Bobolan Barat-Timur',
+    width: 6.4,
+    style: 'cobble',
+    points: [
+      { x: -80, z: 0 },
+      { x: -54, z: -14 },
+      { x: -26, z: 8 },
+      { x: 0, z: 0 },
+      { x: 26, z: -8 },
+      { x: 54, z: 14 },
+      { x: 80, z: 0 },
+    ],
+  },
+  {
+    id: 'road_bobolan_ns',
+    name: 'Jalan Tengah Bobolan Utara-Selatan',
+    width: 6.4,
+    style: 'cobble',
+    points: [
+      { x: 0, z: -84 },
+      { x: 14, z: -54 },
+      { x: -8, z: -26 },
+      { x: 0, z: 0 },
+      { x: 8, z: 26 },
+      { x: -14, z: 54 },
+      { x: 0, z: 84 },
     ],
   },
 ];
 
 export const SPAWN_POINTS = [
   { x: 0, z: 0 },
-  { x: -28, z: -10 },
-  { x: 30, z: -12 },
-  { x: -12, z: 32 },
-  { x: -82, z: -56 },
-  { x: 84, z: -56 },
-  { x: -78, z: 88 },
-  { x: 78, z: 86 },
-  { x: -74, z: 4 },
-  { x: 74, z: 6 },
-  { x: 18, z: -92 },
-  { x: -14, z: 62 },
+  { x: -26, z: 8 },
+  { x: 26, z: -8 },
+  { x: -8, z: -26 },
+  { x: 8, z: 26 },
+  { x: -82, z: -86 },
+  { x: 84, z: -84 },
+  { x: -82, z: 86 },
+  { x: 84, z: 84 },
+  { x: -80, z: 0 },
+  { x: 80, z: 0 },
+  { x: 0, z: -84 },
+  { x: 0, z: 84 },
 ];
 
 /**
- * 28 Semak Rumput Tinggi di sepanjang tikungan jalan & jembatan untuk bersembunyi!
+ * 28 Semak Rumput Tinggi di tikungan tebing & celah bobolan tengah untuk bersembunyi!
  */
 export const GRASS_PATCHES: GrassPatch[] = [
-  // Desa Tengah & Tikungan Jalan Utama
-  { id: 'grass_center_nw', x: -11, z: -8, radius: 4.2, biome: 'grass' },
-  { id: 'grass_center_ne', x: 12, z: -10, radius: 4.2, biome: 'grass' },
-  { id: 'grass_center_sw', x: -11, z: 12, radius: 4.2, biome: 'grass' },
-  { id: 'grass_center_se', x: 13, z: 22, radius: 4.2, biome: 'grass' },
-  { id: 'grass_bend_n', x: 17, z: -26, radius: 4.6, biome: 'grass' },
-  { id: 'grass_bend_w', x: -34, z: 12, radius: 4.6, biome: 'grass' },
-  { id: 'grass_bend_e', x: 34, z: 10, radius: 4.6, biome: 'grass' },
-  { id: 'grass_bend_s', x: -3, z: 54, radius: 4.6, biome: 'grass' },
+  // Celah Bobolan Tengah
+  { id: 'grass_mid_nw', x: -18, z: -4, radius: 3.8, biome: 'grass' },
+  { id: 'grass_mid_ne', x: 18, z: 4, radius: 3.8, biome: 'grass' },
+  { id: 'grass_mid_sw', x: -6, z: 36, radius: 4.0, biome: 'grass' },
+  { id: 'grass_mid_se', x: 6, z: -36, radius: 4.0, biome: 'lake' },
 
-  // Sepanjang Jalur Barat & Timur Berliku
-  { id: 'grass_flank_w1', x: -84, z: -12, radius: 4.8, biome: 'forest' },
-  { id: 'grass_flank_w2', x: -82, z: 20, radius: 4.8, biome: 'grass' },
-  { id: 'grass_flank_e1', x: 84, z: -10, radius: 4.8, biome: 'grass' },
-  { id: 'grass_flank_e2', x: 84, z: 22, radius: 4.8, biome: 'grass' },
+  // Bobolan Barat & Timur
+  { id: 'grass_bob_w1', x: -46, z: -48, radius: 4.5, biome: 'forest' },
+  { id: 'grass_bob_w2', x: -46, z: 52, radius: 4.5, biome: 'desert' },
+  { id: 'grass_bob_e1', x: 46, z: -52, radius: 4.5, biome: 'lake' },
+  { id: 'grass_bob_e2', x: 48, z: 46, radius: 4.5, biome: 'grass' },
 
-  // Hutan Rimba
-  { id: 'grass_forest_1', x: -46, z: -50, radius: 5.2, biome: 'forest' },
-  { id: 'grass_forest_2', x: -72, z: -64, radius: 5.0, biome: 'forest' },
-  { id: 'grass_forest_3', x: -60, z: -84, radius: 5.2, biome: 'forest' },
-  { id: 'grass_forest_4', x: -94, z: -52, radius: 4.6, biome: 'forest' },
+  // Tikungan S-Bend Barat & Timur
+  { id: 'grass_flank_w1', x: -88, z: -24, radius: 4.4, biome: 'forest' },
+  { id: 'grass_flank_w2', x: -88, z: 24, radius: 4.4, biome: 'desert' },
+  { id: 'grass_flank_e1', x: 88, z: -24, radius: 4.4, biome: 'lake' },
+  { id: 'grass_flank_e2', x: 88, z: 24, radius: 4.4, biome: 'grass' },
 
-  // Tepi Danau Kristal
-  { id: 'grass_lake_1', x: -24, z: -48, radius: 4.6, biome: 'lake' },
-  { id: 'grass_lake_2', x: 24, z: -76, radius: 4.6, biome: 'lake' },
-  { id: 'grass_lake_3', x: 0, z: -28, radius: 4.2, biome: 'lake' },
+  // Tikungan Tebing Utara & Hutan Rimba
+  { id: 'grass_nw_1', x: -66, z: -78, radius: 4.6, biome: 'forest' },
+  { id: 'grass_nw_2', x: -26, z: -86, radius: 4.4, biome: 'forest' },
+  { id: 'grass_nw_3', x: -78, z: -42, radius: 4.4, biome: 'forest' },
+  { id: 'grass_lake_n', x: -16, z: -64, radius: 4.2, biome: 'lake' },
 
-  // Oasis Gurun
-  { id: 'grass_desert_1', x: -42, z: 56, radius: 4.6, biome: 'desert' },
-  { id: 'grass_desert_2', x: -66, z: 76, radius: 4.6, biome: 'desert' },
-  { id: 'grass_desert_3', x: -92, z: 56, radius: 4.6, biome: 'desert' },
+  // Tikungan Tebing Salju Timur Laut
+  { id: 'grass_ne_1', x: 66, z: -78, radius: 4.4, biome: 'lake' },
+  { id: 'grass_ne_2', x: 24, z: -86, radius: 4.4, biome: 'grass' },
+  { id: 'grass_ne_3', x: 80, z: -42, radius: 4.4, biome: 'grass' },
+  { id: 'grass_ne_4', x: 48, z: -26, radius: 4.2, biome: 'lake' },
 
-  // Bukit Batu & Salju
-  { id: 'grass_rock_1', x: 42, z: 46, radius: 4.8, biome: 'grass' },
-  { id: 'grass_rock_2', x: 64, z: 72, radius: 4.8, biome: 'grass' },
-  { id: 'grass_rock_3', x: 34, z: 82, radius: 4.6, biome: 'grass' },
-  { id: 'grass_snow_1', x: 44, z: -48, radius: 4.6, biome: 'grass' },
-  { id: 'grass_snow_2', x: 70, z: -74, radius: 4.6, biome: 'grass' },
-  { id: 'grass_snow_3', x: 34, z: -92, radius: 4.6, biome: 'grass' },
+  // Tikungan Tebing Gurun Barat Daya
+  { id: 'grass_sw_1', x: -66, z: 78, radius: 4.5, biome: 'desert' },
+  { id: 'grass_sw_2', x: -24, z: 86, radius: 4.4, biome: 'desert' },
+  { id: 'grass_sw_3', x: -78, z: 42, radius: 4.4, biome: 'desert' },
+  { id: 'grass_sw_4', x: -46, z: 28, radius: 4.2, biome: 'desert' },
+
+  // Tikungan Tebing Benteng Batu Tenggara
+  { id: 'grass_se_1', x: 66, z: 78, radius: 4.5, biome: 'grass' },
+  { id: 'grass_se_2', x: 26, z: 86, radius: 4.4, biome: 'grass' },
+  { id: 'grass_se_3', x: 80, z: 42, radius: 4.4, biome: 'grass' },
+  { id: 'grass_se_4', x: 46, z: -2, radius: 4.0, biome: 'grass' },
 ];
 
 /**
- * Rintangan & Landmark padat di sela-sela tikungan jalan berkelok
- * (diletakkan dengan teliti agar tidak menghalangi jalur jalan maupun titik spawn).
+ * Formasi Tebing Ngarai, Tembok Benteng, dan Bebatuan Besar yang membentuk
+ * lintasan berkelok-kelok dengan celah bobolan yang menghubungkan seluruh sisi arena!
+ * Semua rintangan memiliki bouncable: true agar Batu Pantul dapat memantul hingga 3x.
  */
 export const ARENA_OBSTACLES: ArenaObstacle[] = [
-  // Desa Petualang (Rumah, Menara, & Taman Pagar Sudut)
-  { id: 'house_1', type: 'house', x: -20, z: -24, width: 8.5, depth: 8.5, height: 6.5, bouncable: true, biome: 'village' },
-  { id: 'house_2', type: 'house', x: 22, z: -20, width: 8, depth: 8, height: 6, bouncable: true, biome: 'village' },
-  { id: 'house_3', type: 'house', x: -24, z: 20, width: 8.5, depth: 8, height: 6.5, bouncable: true, biome: 'village' },
-  { id: 'house_4', type: 'house', x: 24, z: 24, width: 9, depth: 8.5, height: 7, bouncable: true, biome: 'village' },
-  { id: 'tower_center', type: 'tower', x: 2, z: 40, width: 6, depth: 6, height: 11.5, bouncable: true, biome: 'village' },
+  // === 1. EMPAT PILAR TEBING TENGAH (Bingkai Persimpangan Bobolan & Arena Pantul Batu) ===
+  { id: 'pillar_mid_nw', type: 'tower', x: -18, z: -18, width: 5, depth: 5, height: 8.5, bouncable: true, biome: 'rock' },
+  { id: 'pillar_mid_ne', type: 'tower', x: 18, z: -18, width: 5, depth: 5, height: 8.5, bouncable: true, biome: 'snow' },
+  { id: 'pillar_mid_sw', type: 'tower', x: -18, z: 18, width: 5, depth: 5, height: 8.5, bouncable: true, biome: 'desert' },
+  { id: 'pillar_mid_se', type: 'tower', x: 18, z: 18, width: 5, depth: 5, height: 8.5, bouncable: true, biome: 'rock' },
 
-  // Tembok Taman & Pagar Penuh Liku di Sekitar Desa & Jalan
-  { id: 'wall_west', type: 'wall', x: -48, z: 6, width: 3.5, depth: 16, height: 4.2, bouncable: true, biome: 'village' },
-  { id: 'wall_east', type: 'wall', x: 48, z: -2, width: 3.5, depth: 16, height: 4.2, bouncable: true, biome: 'village' },
-  { id: 'fence_nw', type: 'fence', x: -58, z: -14, width: 10, depth: 2.6, height: 2.8, bouncable: true, biome: 'forest' },
-  { id: 'fence_ne', type: 'fence', x: 56, z: 16, width: 10, depth: 2.6, height: 2.8, bouncable: true, biome: 'rock' },
-  { id: 'fence_sw', type: 'fence', x: -34, z: 38, width: 12, depth: 2.6, height: 2.8, bouncable: true, biome: 'village' },
-  { id: 'fence_se', type: 'fence', x: 34, z: 42, width: 12, depth: 2.6, height: 2.8, bouncable: true, biome: 'village' },
-  { id: 'wall_south', type: 'wall', x: 4, z: 92, width: 16, depth: 3.2, height: 4.2, bouncable: true, biome: 'village' },
+  // === 2. GUGUSAN TEBING BARAT LAUT (Rimba Berkelok + Celah Bobolan Tengah) ===
+  { id: 'cliff_nw_1', type: 'cliff', x: -60, z: -64, width: 16, depth: 11, height: 11.5, bouncable: true, biome: 'forest' },
+  { id: 'cliff_nw_2', type: 'cliff', x: -30, z: -58, width: 13, depth: 10, height: 9.5, bouncable: true, biome: 'rock' },
+  { id: 'cliff_nw_3', type: 'cliff', x: -66, z: -34, width: 12, depth: 12, height: 10.5, bouncable: true, biome: 'forest' },
+  { id: 'rock_nw_gate', type: 'rock', x: -34, z: -28, width: 8.5, depth: 7.5, height: 6.2, bouncable: true, biome: 'rock' },
+  { id: 'wall_nw_ridge', type: 'wall', x: -20, z: -74, width: 14, depth: 3.8, height: 5.5, bouncable: true, biome: 'rock' },
 
-  // Bukit Batu Raksasa
-  { id: 'rock_1', type: 'rock', x: 58, z: 42, width: 11, depth: 9, height: 6.2, bouncable: true, biome: 'rock' },
-  { id: 'rock_2', type: 'rock', x: 76, z: 62, width: 12, depth: 11, height: 8, bouncable: true, biome: 'rock' },
-  { id: 'rock_3', type: 'rock', x: 46, z: 80, width: 9, depth: 8, height: 5.5, bouncable: true, biome: 'rock' },
-  { id: 'rock_mid_w', type: 'rock', x: -62, z: 22, width: 8, depth: 7, height: 4.8, bouncable: true, biome: 'village' },
-  { id: 'rock_mid_e', type: 'rock', x: 62, z: -20, width: 8, depth: 7, height: 4.8, bouncable: true, biome: 'snow' },
+  // === 3. GUGUSAN TEBING TIMUR LAUT (Salju Berkelok + Celah Bobolan Tengah) ===
+  { id: 'cliff_ne_1', type: 'cliff', x: 60, z: -64, width: 16, depth: 11, height: 12.0, bouncable: true, biome: 'snow' },
+  { id: 'cliff_ne_2', type: 'cliff', x: 30, z: -42, width: 12, depth: 10, height: 9.5, bouncable: true, biome: 'snow' },
+  { id: 'cliff_ne_3', type: 'cliff', x: 66, z: -32, width: 12, depth: 10, height: 10.5, bouncable: true, biome: 'rock' },
+  { id: 'wall_ne_ridge', type: 'wall', x: 38, z: -72, width: 14, depth: 3.8, height: 5.5, bouncable: true, biome: 'snow' },
+  { id: 'rock_ne_chicane', type: 'rock', x: 52, z: -12, width: 8.5, depth: 7.5, height: 6.0, bouncable: true, biome: 'rock' },
 
-  // Piramida & Pilar Gurun
-  { id: 'desert_shrine', type: 'house', x: -66, z: 54, width: 13, depth: 13, height: 9.5, bouncable: true, biome: 'desert' },
-  { id: 'desert_pillar_1', type: 'tower', x: -86, z: 42, width: 4, depth: 4, height: 7.5, bouncable: true, biome: 'desert' },
-  { id: 'desert_pillar_2', type: 'tower', x: -48, z: 44, width: 4, depth: 4, height: 7.5, bouncable: true, biome: 'desert' },
-  { id: 'rock_4', type: 'rock', x: -58, z: 92, width: 8.5, depth: 8, height: 5.2, bouncable: true, biome: 'desert' },
+  // === 4. GUGUSAN TEBING BARAT DAYA (Gurun Berkelok + Celah Bobolan Tengah) ===
+  { id: 'cliff_sw_1', type: 'cliff', x: -60, z: 62, width: 16, depth: 12, height: 11.5, bouncable: true, biome: 'desert' },
+  { id: 'cliff_sw_2', type: 'cliff', x: -30, z: 46, width: 12, depth: 10, height: 9.0, bouncable: true, biome: 'desert' },
+  { id: 'cliff_sw_3', type: 'cliff', x: -66, z: 30, width: 12, depth: 11, height: 10.0, bouncable: true, biome: 'rock' },
+  { id: 'wall_sw_ridge', type: 'wall', x: -34, z: 72, width: 14, depth: 3.8, height: 5.5, bouncable: true, biome: 'desert' },
+  { id: 'rock_sw_chicane', type: 'rock', x: -52, z: 12, width: 8.5, depth: 7.5, height: 6.0, bouncable: true, biome: 'desert' },
 
-  // Igloo & Menara Es Lembah Salju
-  { id: 'snow_igloo', type: 'house', x: 64, z: -58, width: 10.5, depth: 10.5, height: 6.2, bouncable: true, biome: 'snow' },
-  { id: 'ice_pillar_1', type: 'tower', x: 48, z: -78, width: 4.8, depth: 4.8, height: 8, bouncable: true, biome: 'snow' },
-  { id: 'ice_pillar_2', type: 'tower', x: 84, z: -38, width: 4.8, depth: 4.8, height: 8, bouncable: true, biome: 'snow' },
+  // === 5. GUGUSAN TEBING TENGGARA (Benteng Batu Berkelok + Celah Bobolan Tengah) ===
+  { id: 'cliff_se_1', type: 'cliff', x: 60, z: 62, width: 16, depth: 12, height: 12.5, bouncable: true, biome: 'rock' },
+  { id: 'cliff_se_2', type: 'cliff', x: 32, z: 54, width: 12, depth: 10, height: 9.5, bouncable: true, biome: 'rock' },
+  { id: 'cliff_se_3', type: 'cliff', x: 66, z: 32, width: 12, depth: 10, height: 10.0, bouncable: true, biome: 'rock' },
+  { id: 'wall_se_ridge', type: 'wall', x: 40, z: 74, width: 14, depth: 3.8, height: 5.5, bouncable: true, biome: 'rock' },
+  { id: 'rock_se_chicane', type: 'rock', x: 30, z: 24, width: 8.5, depth: 7.5, height: 6.2, bouncable: true, biome: 'rock' },
 
-  // Pondokan & Tunggul Pohon Raksasa Hutan Rimba
-  { id: 'forest_lodge', type: 'house', x: -64, z: -58, width: 10.5, depth: 9.5, height: 6.8, bouncable: true, biome: 'forest' },
-  { id: 'forest_stump_1', type: 'tree', x: -44, z: -74, width: 5.5, depth: 5.5, height: 5.2, bouncable: true, biome: 'forest' },
-  { id: 'forest_stump_2', type: 'tree', x: -84, z: -38, width: 5.5, depth: 5.5, height: 5.2, bouncable: true, biome: 'forest' },
-  { id: 'lake_tower_n', type: 'tower', x: -6, z: -88, width: 5, depth: 5, height: 9, bouncable: true, biome: 'village' },
+  // === 6. TEBING SUDUT LUAR & TIKUNGAN BALAP (Membentuk Lekuk Sirkuit Luar) ===
+  { id: 'corner_cliff_nw', type: 'cliff', x: -103, z: -103, width: 16, depth: 16, height: 15.0, bouncable: true, biome: 'forest' },
+  { id: 'corner_cliff_ne', type: 'cliff', x: 103, z: -103, width: 16, depth: 16, height: 15.0, bouncable: true, biome: 'snow' },
+  { id: 'corner_cliff_sw', type: 'cliff', x: -103, z: 103, width: 16, depth: 16, height: 15.0, bouncable: true, biome: 'desert' },
+  { id: 'corner_cliff_se', type: 'cliff', x: 103, z: 103, width: 16, depth: 16, height: 15.0, bouncable: true, biome: 'rock' },
+
+  // Pagar Pembatas Tikungan Ngarai (untuk pantulan seru Batu Pantul)
+  { id: 'fence_north_bend', type: 'fence', x: 0, z: -106, width: 18, depth: 3.2, height: 3.5, bouncable: true, biome: 'rock' },
+  { id: 'fence_south_bend', type: 'fence', x: 0, z: 106, width: 18, depth: 3.2, height: 3.5, bouncable: true, biome: 'desert' },
+  { id: 'fence_west_bend', type: 'fence', x: -64, z: 0, width: 3.2, depth: 12, height: 3.5, bouncable: true, biome: 'rock' },
+  { id: 'fence_east_bend', type: 'fence', x: 64, z: 0, width: 3.2, depth: 12, height: 3.5, bouncable: true, biome: 'rock' },
 ];
 
 export interface CollisionResult {
@@ -253,7 +272,7 @@ export function isPointInGrassPatch(x: number, z: number): GrassPatch | null {
 }
 
 /**
- * Checks circle (player/projectile) collision against all arena obstacles and outer walls.
+ * Checks circle (player/projectile) collision against all arena cliff walls, rocks, and outer walls.
  */
 export function checkArenaCollision(
   x: number,

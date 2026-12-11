@@ -321,6 +321,7 @@ export class ArenaRoom extends Room<any> {
     }
 
     proj.hasBounced = false;
+    proj.bounceCount = 0;
     proj.createdAt = Date.now();
 
     this.state.projectiles.set(proj.id, proj);
@@ -471,18 +472,25 @@ export class ArenaRoom extends Room<any> {
       const col = checkArenaCollision(proj.x, proj.z, 0.4);
       if (col.collided) {
         if (proj.weaponType === 'batu') {
-          // Senjata BATU: MEMANTUL SATU KALI dengan refleksi vektor normal!
-          if (!proj.hasBounced) {
+          // Senjata BATU: MEMANTUL HINGGA 3 KALI saat mengenai tembok tebing/rintangan!
+          const maxBounces = GAME_CONSTANTS.STONE_MAX_BOUNCES || 3;
+          if ((proj.bounceCount || 0) < maxBounces) {
             const reflected = reflectVector2D(proj.vx, proj.vz, col.normalX, col.normalZ);
             proj.vx = reflected.vx;
             proj.vz = reflected.vz;
+            proj.bounceCount = (proj.bounceCount || 0) + 1;
             proj.hasBounced = true;
-            // Geser sedikit dari permukaan agar tidak stuck
-            proj.x += col.normalX * 0.6;
-            proj.z += col.normalZ * 0.6;
-            this.broadcast('rock_bounce', { x: proj.x, z: proj.z });
+            // Geser keluar dari permukaan dinding agar tidak menempel
+            const pushOut = Math.max(0.65, col.penetration + 0.55);
+            proj.x += col.normalX * pushOut;
+            proj.z += col.normalZ * pushOut;
+            this.broadcast('rock_bounce', {
+              x: proj.x,
+              z: proj.z,
+              bounceCount: proj.bounceCount,
+            });
           } else {
-            // Sudah memantul sekali, lalu menyentuh dinding lagi -> menghilang
+            // Sudah memantul 3 kali -> benturan ke-4 menghilang
             deadProjectiles.push(id);
             return;
           }

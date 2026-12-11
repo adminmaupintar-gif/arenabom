@@ -1,6 +1,6 @@
 import React from 'react';
 import { PlayerNetState } from '../../shared/types.ts';
-import { ARENA_SIZE, GRASS_PATCHES, GAME_CONSTANTS, WINDING_ROADS } from '../../shared/arena.ts';
+import { ARENA_SIZE, ARENA_OBSTACLES, GRASS_PATCHES, GAME_CONSTANTS, WINDING_ROADS } from '../../shared/arena.ts';
 
 interface MinimapProps {
   players: PlayerNetState[];
@@ -11,7 +11,7 @@ interface MinimapProps {
 export const Minimap: React.FC<MinimapProps> = ({
   players,
   localPlayerId,
-  size = 112,
+  size = 118,
 }) => {
   const halfArena = ARENA_SIZE / 2;
 
@@ -19,17 +19,41 @@ export const Minimap: React.FC<MinimapProps> = ({
     return ((val + halfArena) / ARENA_SIZE) * size;
   };
 
+  const toSizePx = (worldLen: number) => {
+    return Math.max(2, (worldLen / ARENA_SIZE) * size);
+  };
+
   const localPlayer = players.find((p) => p.id === localPlayerId);
 
   return (
     <div
-      className="relative rounded-2xl bg-slate-950/90 border-2 border-white/30 shadow-lg overflow-hidden select-none pointer-events-none"
+      className="relative rounded-2xl bg-slate-950/92 border-2 border-white/30 shadow-lg overflow-hidden select-none pointer-events-none"
       style={{ width: size, height: size }}
     >
-      {/* Grid & Jaringan Jalan Berkelok-Kelok */}
+      {/* Lintasan Jalan Berkelok & Tebing Ngarai */}
       <svg className="absolute inset-0 w-full h-full" viewBox={`0 0 ${size} ${size}`}>
-        <line x1={size / 2} y1={0} x2={size / 2} y2={size} stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-        <line x1={0} y1={size / 2} x2={size} y2={size / 2} stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+        {/* Rintangan Tebing & Batu */}
+        {ARENA_OBSTACLES.map((obs) => {
+          const w = toSizePx(obs.width);
+          const h = toSizePx(obs.depth);
+          const x = toMinimap(obs.x) - w / 2;
+          const y = toMinimap(obs.z) - h / 2;
+          return (
+            <rect
+              key={obs.id}
+              x={x}
+              y={y}
+              width={w}
+              height={h}
+              rx={1.5}
+              fill={obs.type === 'cliff' ? 'rgba(148,163,184,0.45)' : 'rgba(100,116,139,0.55)'}
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth={0.5}
+            />
+          );
+        })}
+
+        {/* Jalur Sirkuit Berkelok + Bobolan Tengah */}
         {WINDING_ROADS.map((road) => {
           const d = road.points
             .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toMinimap(pt.x).toFixed(1)} ${toMinimap(pt.z).toFixed(1)}`)
@@ -39,8 +63,8 @@ export const Minimap: React.FC<MinimapProps> = ({
               key={road.id}
               d={d}
               fill="none"
-              stroke={road.style === 'cobble' ? 'rgba(226,232,240,0.35)' : 'rgba(251,191,36,0.28)'}
-              strokeWidth={3}
+              stroke={road.id.includes('bobolan') ? 'rgba(56,189,248,0.45)' : 'rgba(251,191,36,0.42)'}
+              strokeWidth={3.2}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -56,7 +80,7 @@ export const Minimap: React.FC<MinimapProps> = ({
         return (
           <div
             key={patch.id}
-            className="absolute rounded-full bg-emerald-500/40 -translate-x-1/2 -translate-y-1/2"
+            className="absolute rounded-full bg-emerald-500/45 -translate-x-1/2 -translate-y-1/2"
             style={{ left: `${px}px`, top: `${py}px`, width: `${rPx}px`, height: `${rPx}px` }}
           />
         );
@@ -87,7 +111,7 @@ export const Minimap: React.FC<MinimapProps> = ({
         );
       })}
 
-      <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[9px] font-black text-white/50">
+      <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[9px] font-black text-white/60">
         U
       </span>
     </div>

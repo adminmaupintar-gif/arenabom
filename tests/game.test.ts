@@ -7,9 +7,11 @@ import {
   GRASS_PATCHES,
   WINDING_ROADS,
   SPAWN_POINTS,
+  ARENA_OBSTACLES,
   checkArenaCollision,
   isPointInGrassPatch,
 } from '../shared/arena.ts';
+import { WEAPONS } from '../shared/weapons.ts';
 import { roomRegistry } from '../server/roomRegistry.ts';
 import questionsData from '../server/data/questions.json' with { type: 'json' };
 
@@ -36,6 +38,11 @@ describe('1. Pantulan Batu (Refleksi Vektor 2D)', () => {
 
     expect(reflected.vx).toBeCloseTo(20);
     expect(reflected.vz).toBeCloseTo(-20);
+  });
+
+  it('aturan senjata batu pantul harus memantul maksimal 3 kali di dinding tebing', () => {
+    expect(GAME_CONSTANTS.STONE_MAX_BOUNCES).toBe(3);
+    expect(WEAPONS.batu.deskripsi).toContain('3 kali');
   });
 });
 
@@ -156,9 +163,10 @@ describe('5. Sistem Rumput Bersembunyi & Kode Room Unik', () => {
     }
   });
 
-  it('semua titik spawn dan titik jalur jalan berkelok bebas tabrakan rintangan', () => {
-    expect(WINDING_ROADS.length).toBeGreaterThanOrEqual(4);
+  it('semua titik spawn, jalur sirkuit tebing, titik tengah bobolan & tebing bebas tabrakan', () => {
+    expect(WINDING_ROADS.length).toBeGreaterThanOrEqual(6);
     expect(GRASS_PATCHES.length).toBeGreaterThanOrEqual(20);
+    expect(ARENA_OBSTACLES.some((o) => o.type === 'cliff')).toBe(true);
 
     for (const sp of SPAWN_POINTS) {
       const col = checkArenaCollision(sp.x, sp.z, GAME_CONSTANTS.PLAYER_RADIUS);
@@ -167,9 +175,17 @@ describe('5. Sistem Rumput Bersembunyi & Kode Room Unik', () => {
 
     for (const road of WINDING_ROADS) {
       expect(road.points.length).toBeGreaterThanOrEqual(4);
-      for (const pt of road.points) {
+      for (let i = 0; i < road.points.length; i++) {
+        const pt = road.points[i];
         const col = checkArenaCollision(pt.x, pt.z, GAME_CONSTANTS.PLAYER_RADIUS);
         expect(col.collided).toBe(false);
+        if (i < road.points.length - 1) {
+          const next = road.points[i + 1];
+          const midX = (pt.x + next.x) / 2;
+          const midZ = (pt.z + next.z) / 2;
+          const midCol = checkArenaCollision(midX, midZ, GAME_CONSTANTS.PLAYER_RADIUS);
+          expect(midCol.collided).toBe(false);
+        }
       }
     }
   });

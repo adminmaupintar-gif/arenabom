@@ -142,5 +142,53 @@
     "correctAnswersCount": 0,
     "totalQuizzesAnswered": 0,
     "lastActive": 1796952561285
+  },
+  "canyon_host_1796955292683": {
+    "deviceId": "canyon_host_1796955292683",
+    "nickname": "PembalapTebi",
+    "characterId": "budi_petualang",
+    "colorVariant": 0,
+    "selectedWeapon": "batu",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796955319062
+  },
+  "canyon2_host_1796955315836": {
+    "deviceId": "canyon2_host_1796955315836",
+    "nickname": "TebingRider",
+    "characterId": "budi_petualang",
+    "colorVariant": 0,
+    "selectedWeapon": "batu",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796955351878
+  },
+  "canyon3_host_1796955348135": {
+    "deviceId": "canyon3_host_1796955348135",
+    "nickname": "TebingRider",
+    "characterId": "budi_petualang",
+    "colorVariant": 0,
+    "selectedWeapon": "batu",
+    "lives": 1,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796955365753
+  },
+  "stealth_chk_1796955379461": {
+    "deviceId": "stealth_chk_1796955379461",
+    "nickname": "StealthChk",
+    "characterId": "budi_petualang",
+    "colorVariant": 0,
+    "selectedWeapon": "batu",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796955379477
   }
 }

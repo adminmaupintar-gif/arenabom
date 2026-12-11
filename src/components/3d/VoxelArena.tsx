@@ -234,9 +234,10 @@ export const VoxelArena: React.FC<VoxelArenaProps> = ({ firePuddles, explosions 
     ];
   }, []);
 
-  // Tall Stealth Grass Blades (InstancedMesh membaca networkManager.players langsung di 60fps!)
+  // Tall Stealth Grass Blades (InstancedMesh membaca networkManager.players di ~20fps agar ringan & ping stabil)
   const grassMeshRef = useRef<THREE.InstancedMesh>(null);
   const cloudsGroupRef = useRef<THREE.Group>(null);
+  const grassUpdateAccumRef = useRef(0);
   const tempObj = useMemo(() => new THREE.Object3D(), []);
 
   const grassBlades = useMemo<GrassBladeData[]>(() => {
@@ -294,7 +295,7 @@ export const VoxelArena: React.FC<VoxelArenaProps> = ({ firePuddles, explosions 
     mesh.computeBoundingSphere();
   }, [grassBlades, tempObj]);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
 
     if (cloudsGroupRef.current) {
@@ -302,6 +303,10 @@ export const VoxelArena: React.FC<VoxelArenaProps> = ({ firePuddles, explosions 
         c.position.y += Math.sin(t * 0.4 + idx) * 0.004;
       });
     }
+
+    grassUpdateAccumRef.current += delta;
+    if (grassUpdateAccumRef.current < 0.05) return;
+    grassUpdateAccumRef.current = 0;
 
     const mesh = grassMeshRef.current;
     if (!mesh) return;
@@ -498,21 +503,21 @@ export const VoxelArena: React.FC<VoxelArenaProps> = ({ firePuddles, explosions 
         </group>
       ))}
 
-      {/* 3. DINDING BENTENG ARENA */}
+      {/* 3. DINDING TEBING NGARAI PENGELILING SIRKUIT */}
       {[
-        { pos: [0, 3.2, -ARENA_SIZE / 2] as [number, number, number], size: [ARENA_SIZE, 6.4, 4.2] as [number, number, number] },
-        { pos: [0, 3.2, ARENA_SIZE / 2] as [number, number, number], size: [ARENA_SIZE, 6.4, 4.2] as [number, number, number] },
-        { pos: [-ARENA_SIZE / 2, 3.2, 0] as [number, number, number], size: [4.2, 6.4, ARENA_SIZE] as [number, number, number] },
-        { pos: [ARENA_SIZE / 2, 3.2, 0] as [number, number, number], size: [4.2, 6.4, ARENA_SIZE] as [number, number, number] },
+        { pos: [0, 4.5, -ARENA_SIZE / 2] as [number, number, number], size: [ARENA_SIZE, 9.0, 4.8] as [number, number, number], cap: '#15803d' },
+        { pos: [0, 4.5, ARENA_SIZE / 2] as [number, number, number], size: [ARENA_SIZE, 9.0, 4.8] as [number, number, number], cap: '#ca8a04' },
+        { pos: [-ARENA_SIZE / 2, 4.5, 0] as [number, number, number], size: [4.8, 9.0, ARENA_SIZE] as [number, number, number], cap: '#475569' },
+        { pos: [ARENA_SIZE / 2, 4.5, 0] as [number, number, number], size: [4.8, 9.0, ARENA_SIZE] as [number, number, number], cap: '#e2e8f0' },
       ].map((w, i) => (
         <group key={`outer_wall_${i}`} position={w.pos}>
           <mesh castShadow receiveShadow>
             <boxGeometry args={w.size} />
-            <meshStandardMaterial map={wallTex} roughness={0.85} />
+            <meshStandardMaterial map={wallTex} color="#94a3b8" roughness={0.88} />
           </mesh>
-          <mesh position={[0, w.size[1] / 2 + 0.3, 0]}>
-            <boxGeometry args={[w.size[0] + 0.4, 0.6, w.size[2] + 0.4]} />
-            <meshStandardMaterial color="#64748b" roughness={0.7} />
+          <mesh position={[0, w.size[1] / 2 + 0.55, 0]}>
+            <boxGeometry args={[w.size[0] + 0.6, 1.1, w.size[2] + 0.8]} />
+            <meshStandardMaterial color={w.cap} roughness={0.78} />
           </mesh>
         </group>
       ))}
@@ -666,6 +671,77 @@ export const VoxelArena: React.FC<VoxelArenaProps> = ({ firePuddles, explosions 
                   </mesh>
                 </group>
               ))}
+            </group>
+          );
+        }
+
+        if (obs.type === 'cliff') {
+          const rockColor =
+            obs.biome === 'desert'
+              ? '#c2410c'
+              : obs.biome === 'snow'
+              ? '#64748b'
+              : obs.biome === 'forest'
+              ? '#57534e'
+              : '#475569';
+          const midStrata =
+            obs.biome === 'desert'
+              ? '#ea580c'
+              : obs.biome === 'snow'
+              ? '#94a3b8'
+              : '#78716c';
+          const topCapColor =
+            obs.biome === 'desert'
+              ? '#f59e0b'
+              : obs.biome === 'snow'
+              ? '#f1f5f9'
+              : obs.biome === 'forest'
+              ? '#16a34a'
+              : '#94a3b8';
+          return (
+            <group key={obs.id} position={[obs.x, 0, obs.z]}>
+              {/* Dasar Tebing Batu Utama */}
+              <RoundedBox
+                args={[obs.width, obs.height * 0.56, obs.depth]}
+                radius={0.45}
+                smoothness={2}
+                position={[0, obs.height * 0.28, 0]}
+                castShadow
+                receiveShadow
+              >
+                <meshStandardMaterial map={rockTex} color={rockColor} roughness={0.92} />
+              </RoundedBox>
+              {/* Lapisan Tengah Tebing Berundak */}
+              <RoundedBox
+                args={[obs.width * 0.82, obs.height * 0.34, obs.depth * 0.82]}
+                radius={0.4}
+                smoothness={2}
+                position={[0.25, obs.height * 0.68, -0.25]}
+                castShadow
+                receiveShadow
+              >
+                <meshStandardMaterial map={rockTex} color={midStrata} roughness={0.88} />
+              </RoundedBox>
+              {/* Puncak Tebing (Rumput / Salju / Batu Pasir) */}
+              <RoundedBox
+                args={[obs.width * 0.86, obs.height * 0.14, obs.depth * 0.86]}
+                radius={0.3}
+                smoothness={2}
+                position={[0.25, obs.height * 0.9, -0.25]}
+                castShadow
+              >
+                <meshStandardMaterial color={topCapColor} roughness={0.82} />
+              </RoundedBox>
+              {/* Tonjolan Batu Samping Tebing */}
+              <RoundedBox
+                args={[obs.width * 0.38, obs.height * 0.42, obs.depth * 0.45]}
+                radius={0.35}
+                smoothness={2}
+                position={[-obs.width * 0.24, obs.height * 0.21, obs.depth * 0.25]}
+                castShadow
+              >
+                <meshStandardMaterial map={rockTex} color={rockColor} roughness={0.92} />
+              </RoundedBox>
             </group>
           );
         }

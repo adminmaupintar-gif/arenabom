@@ -75,6 +75,7 @@ export interface ProjectileNetState {
   vy: number;
   vz: number;
   hasBounced: boolean;
+  bounceCount?: number;
   createdAt: number;
   lifetime: number;
 }
@@ -105,7 +106,7 @@ export interface WindingRoad {
 
 export interface ArenaObstacle {
   id: string;
-  type: 'house' | 'wall' | 'rock' | 'tree' | 'fence' | 'tower';
+  type: 'house' | 'wall' | 'rock' | 'tree' | 'fence' | 'tower' | 'cliff';
   x: number;
   z: number;
   width: number;

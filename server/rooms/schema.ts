@@ -42,6 +42,7 @@ export const ProjectileSchema = schema({
   vy: t.float32(),
   vz: t.float32(),
   hasBounced: t.boolean().default(false),
+  bounceCount: t.uint8().default(0),
   createdAt: t.float64().default(0),
   lifetime: t.float32().default(5),
 }, 'ProjectileSchema');

@@ -49,12 +49,12 @@ export const WEAPONS: Record<WeaponType, WeaponConfig> = {
     nama: 'Batu Pantul',
     ikon: '🪨',
     warna: '#a8a29e', // Stone Gray
-    damage: 32,
-    cooldown: 0.85,
-    kecepatan: 32,
-    jarakMaksimal: 45,
-    deskripsi: 'Meluncur lurus sangat kencang & memantul 1 kali jika membentur tembok!',
-    kelebihan: 'Laju sangat cepat & pantulan mengejutkan di sudut tembok',
+    damage: 34,
+    cooldown: 0.8,
+    kecepatan: 34,
+    jarakMaksimal: 75,
+    deskripsi: 'Meluncur kencang & memantul hingga 3 kali saat mengenai tembok tebing!',
+    kelebihan: 'Memantul 3x di dinding tebing & lorong bobolan untuk serangan kejutan',
     kekurangan: 'Hanya proyektil titik tunggal tanpa efek area',
   },
   lumpur: {

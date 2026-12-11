@@ -15,44 +15,78 @@ interface VoxelCharacterProps {
   localPlayerId?: string;
 }
 
-function createNameplateTexture(name: string, hp: number, maxHp: number, emoji: string, isLocal: boolean) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
-  const ctx = canvas.getContext('2d')!;
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
 
-  ctx.clearRect(0, 0, 256, 96);
+function createNameplateTexture(
+  name: string,
+  hp: number,
+  maxHp: number,
+  emoji: string,
+  isLocal: boolean
+) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 384, 128);
 
   if (emoji) {
-    ctx.font = '32px sans-serif';
+    ctx.font = '38px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(emoji, 128, 30);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(emoji, 192, 22);
   }
 
-  ctx.fillStyle = isLocal ? 'rgba(15, 23, 42, 0.85)' : 'rgba(15, 23, 42, 0.78)';
-  ctx.beginPath();
-  ctx.roundRect(24, 34, 208, 28, 10);
+  // Kotak latar nama bertepi jelas di atas kepala pemain
+  ctx.fillStyle = isLocal ? 'rgba(15, 23, 42, 0.92)' : 'rgba(15, 23, 42, 0.86)';
+  drawRoundedRect(ctx, 20, 40, 344, 46, 16);
   ctx.fill();
-  ctx.strokeStyle = isLocal ? '#facc15' : 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = isLocal ? '#facc15' : '#38bdf8';
+  ctx.lineWidth = 4;
   ctx.stroke();
 
-  ctx.fillStyle = isLocal ? '#fef08a' : '#ffffff';
-  ctx.font = 'bold 17px "Plus Jakarta Sans", sans-serif';
+  // Teks nama pemain dengan outline tipis agar terbaca jelas di atas rumput/tebing terang
+  const label = (name || 'Pemain').slice(0, 14);
+  ctx.font = '900 28px system-ui, -apple-system, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(name.slice(0, 14), 128, 48);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.strokeText(label, 192, 64);
+  ctx.fillStyle = isLocal ? '#fde047' : '#ffffff';
+  ctx.fillText(label, 192, 64);
 
+  // Bar HP di bawah nama
   const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-  ctx.beginPath();
-  ctx.roundRect(48, 68, 160, 14, 7);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  drawRoundedRect(ctx, 64, 94, 256, 20, 10);
   ctx.fill();
 
-  const barW = Math.max(4, 154 * pct);
+  const barW = Math.max(8, 246 * pct);
   ctx.fillStyle = pct > 0.5 ? '#22c55e' : pct > 0.25 ? '#f59e0b' : '#ef4444';
-  ctx.beginPath();
-  ctx.roundRect(51, 71, barW, 8, 4);
+  drawRoundedRect(ctx, 69, 98, barW, 12, 6);
   ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -211,6 +245,11 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
           <octahedronGeometry args={[0.5, 0]} />
           <meshStandardMaterial color="#facc15" emissive="#eab308" emissiveIntensity={0.7} />
         </mesh>
+        {nameplateTex && (
+          <sprite position={[0, 2.0, 0]} scale={[3.8, 1.25, 1]} renderOrder={100}>
+            <spriteMaterial map={nameplateTex} transparent opacity={0.85} depthTest={false} depthWrite={false} />
+          </sprite>
+        )}
       </group>
     );
   }
@@ -505,10 +544,10 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
         </group>
       )}
 
-      {/* 8. PAPAN NAMA, HP BAR & EMOJI SPRITE (Disembunyikan saat musuh ngumpet dekat semak) */}
+      {/* 8. PAPAN NAMA, HP BAR & EMOJI SPRITE (Selalu terlihat jelas di atas kepala pemain) */}
       {nameplateTex && !isEnemyHiddenNear && (
-        <sprite position={[0, 3.45, 0]} scale={[3.2, 1.2, 1]}>
-          <spriteMaterial map={nameplateTex} transparent depthTest={false} />
+        <sprite position={[0, 3.65, 0]} scale={[4.4, 1.45, 1]} renderOrder={100}>
+          <spriteMaterial map={nameplateTex} transparent depthTest={false} depthWrite={false} />
         </sprite>
       )}
     </group>

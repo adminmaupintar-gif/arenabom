@@ -68,6 +68,7 @@ export class NetworkManager {
   private status: NetworkStatus = 'disconnected';
   private ping = 22;
   private pingSamples: number[] = [];
+  private consecutiveHighPings = 0;
   private isWeakConnection = false;
   private inputSeq = 0;
   private localPlayerId = '';
@@ -234,6 +235,7 @@ export class NetworkManager {
       this.lastError = '';
       this.lastJoinOptions = joinOptions;
       this.pingSamples = [];
+      this.consecutiveHighPings = 0;
       this.ping = 22;
       this.isWeakConnection = false;
 
@@ -410,6 +412,7 @@ export class NetworkManager {
             vy: proj.vy,
             vz: proj.vz,
             hasBounced: proj.hasBounced,
+            bounceCount: proj.bounceCount || 0,
             createdAt: proj.createdAt,
             lifetime: proj.lifetime,
           });
@@ -518,20 +521,42 @@ export class NetworkManager {
       }
     });
 
-    // Pengukuran ping stabil menggunakan performance.now() + outlier filtering + EMA smoothing
+    // Pengukuran ping super stabil: outlier spike rejection + trimmed mean + EMA + slew limiting
     this.room.onMessage('pong', (sentPerfTime: number) => {
       const rawRtt = performance.now() - sentPerfTime;
-      if (!Number.isFinite(rawRtt) || rawRtt < 0 || rawRtt > 1500) return;
+      if (!Number.isFinite(rawRtt) || rawRtt < 0 || rawRtt > 1800) return;
 
       const sample = Math.max(4, Math.round(rawRtt));
-      this.pingSamples.push(sample);
-      if (this.pingSamples.length > 6) this.pingSamples.shift();
 
-      // Ambil median dari sampel agar lonjakan sesaat dari tab/GC tidak merusak angka ping
+      if (sample > 280) {
+        this.consecutiveHighPings += 1;
+      } else {
+        this.consecutiveHighPings = 0;
+      }
+
+      // Tolak lonjakan frame tunggal dari render Three.js / GC saat sinyal normal sebenarnya bagus
+      if (this.pingSamples.length >= 4) {
+        const sortedPrev = [...this.pingSamples].sort((a, b) => a - b);
+        const baseline = sortedPrev[Math.floor(sortedPrev.length / 2)];
+        if (sample > Math.max(115, baseline * 2.4) && this.consecutiveHighPings < 3) {
+          return;
+        }
+      }
+
+      this.pingSamples.push(sample);
+      if (this.pingSamples.length > 10) this.pingSamples.shift();
+
       const sorted = [...this.pingSamples].sort((a, b) => a - b);
-      const median = sorted[Math.floor(sorted.length / 2)];
-      this.ping = Math.round(this.ping * 0.65 + median * 0.35);
-      this.isWeakConnection = this.ping > 260;
+      // Trimmed mean (buang nilai tertinggi & terendah bila sampel >= 5)
+      const trimmed = sorted.length >= 5 ? sorted.slice(1, -1) : sorted;
+      const trimmedMean = trimmed.reduce((acc, v) => acc + v, 0) / trimmed.length;
+
+      const emaTarget = Math.round(this.ping * 0.78 + trimmedMean * 0.22);
+      const maxDelta = this.consecutiveHighPings >= 3 ? 40 : 6;
+      const stepDelta = Math.max(-maxDelta, Math.min(maxDelta, emaTarget - this.ping));
+      this.ping = Math.max(4, this.ping + stepDelta);
+
+      this.isWeakConnection = this.consecutiveHighPings >= 3 && this.ping > 260;
       this.notifyHudThrottled();
     });
 
@@ -582,15 +607,22 @@ export class NetworkManager {
 
   private startPingLoop() {
     this.stopPingLoop();
-    // Ping awal langsung agar angka ping akurat sejak detik pertama
-    if (this.room && this.status === 'connected') {
-      this.room.send('ping', performance.now());
-    }
+    // 2 ping pemanasan agar baseline awal terkunci mulus setelah arena 3D selesai dimuat
+    setTimeout(() => {
+      if (this.room && this.status === 'connected') {
+        this.room.send('ping', performance.now());
+      }
+    }, 350);
+    setTimeout(() => {
+      if (this.room && this.status === 'connected') {
+        this.room.send('ping', performance.now());
+      }
+    }, 750);
     this.pingInterval = setInterval(() => {
       if (this.room && this.status === 'connected') {
         this.room.send('ping', performance.now());
       }
-    }, 1500);
+    }, 1000);
   }
 
   private stopPingLoop() {
