@@ -238,5 +238,29 @@
     "correctAnswersCount": 0,
     "totalQuizzesAnswered": 0,
     "lastActive": 1796958535633
+  },
+  "dev_siswa_1": {
+    "deviceId": "dev_siswa_1",
+    "nickname": "SiswaAndi",
+    "characterId": "satria",
+    "colorVariant": 0,
+    "selectedWeapon": "batu",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796959990304
+  },
+  "dev_siswa_2": {
+    "deviceId": "dev_siswa_2",
+    "nickname": "SiswaBudi",
+    "characterId": "aruna",
+    "colorVariant": 0,
+    "selectedWeapon": "bom",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796959990341
   }
 }

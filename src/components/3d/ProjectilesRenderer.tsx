@@ -160,7 +160,7 @@ const ProjectileMeshItem: React.FC<{ proj: ProjectileNetState }> = ({ proj }) =>
     } else {
       const clampedDt = Math.min(0.05, delta);
       root.position.x += live.vx * clampedDt;
-      root.position.y = Math.max(0.45, root.position.y + live.vy * clampedDt);
+      root.position.y = Math.max(0.85, root.position.y + live.vy * clampedDt);
       root.position.z += live.vz * clampedDt;
     }
 
@@ -173,8 +173,8 @@ const ProjectileMeshItem: React.FC<{ proj: ProjectileNetState }> = ({ proj }) =>
     if (live.weaponType === 'petir') {
       spin.rotation.set(Math.PI / 2, 0, -Math.atan2(live.vx, live.vz));
     } else {
-      // Animasi menggelinding ke arah gerak (lebih lambat & berat karena ukuran besar)
-      const rollAngle = delta * Math.max(4.5, speed * 0.65);
+      // Animasi menggelinding ke arah gerak (lebih lambat & berat karena ukuran besar 2x)
+      const rollAngle = delta * Math.max(3.8, speed * 0.45);
       const travelAngle = Math.atan2(live.vx, live.vz);
       spin.rotation.y = travelAngle;
       spin.rotation.x += rollAngle;
@@ -195,11 +195,11 @@ const ProjectileMeshItem: React.FC<{ proj: ProjectileNetState }> = ({ proj }) =>
   return (
     <group ref={rootRef} position={[proj.x, proj.y, proj.z]}>
       <group ref={spinRef}>
-        <WeaponMesh3D weaponType={proj.weaponType} scale={1.85} />
+        <WeaponMesh3D weaponType={proj.weaponType} scale={3.7} />
       </group>
       <mesh ref={shadowRef} position={[0, -proj.y + 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.45, 0.95, 20]} />
-        <meshBasicMaterial color={shadowColor} transparent opacity={0.45} side={THREE.DoubleSide} />
+        <ringGeometry args={[0.9, 1.9, 24]} />
+        <meshBasicMaterial color={shadowColor} transparent opacity={0.48} side={THREE.DoubleSide} />
       </mesh>
     </group>
   );

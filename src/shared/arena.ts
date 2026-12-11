@@ -27,8 +27,9 @@ export const GAME_CONSTANTS = {
   MUD_PUDDLE_TICK_MS: 800,
   FIRE_PUDDLE_DURATION_MS: 4500,
   FIRE_PUDDLE_RADIUS: 2.6,
-  PROJECTILE_OBSTACLE_RADIUS: 0.65,
-  PROJECTILE_HIT_RADIUS_BONUS: 0.95, // Ukuran proyektil lebih besar agar mudah mengenai musuh
+  PROJECTILE_OBSTACLE_RADIUS: 0.85,
+  PROJECTILE_HIT_RADIUS_BONUS: 1.8, // Ukuran tabrakan proyektil 2x lebih besar selaras dengan visual skala 3.7
+  MINIMAP_VISION_RADIUS: 38.0, // Jarak pandang minimap ala Mobile Legends (musuh di luar jarak ini tidak terlihat di minimap)
   WEAPON_SWAP_QUESTIONS_REQUIRED: 3,
   POTION_RECOVERY_LIVES: 1,
   MAX_PLAYERS_PER_ROOM: 20,
@@ -150,19 +151,42 @@ export const WINDING_ROADS: WindingRoad[] = [
 ];
 
 export const SPAWN_POINTS = [
-  { x: 0, z: 0 },
+  // 1. Koridor Tebing Utara (Kuadran Baratlaut & Timurlaut)
+  { x: -92, z: -48 },
+  { x: -82, z: -86 },
+  { x: -42, z: -96 },
+  { x: 0, z: -84 },
+  { x: 44, z: -96 },
+  { x: 84, z: -84 },
+  { x: 96, z: -44 },
+
+  // 2. Koridor Tebing Selatan (Kuadran Baratdaya & Tengggara)
+  { x: -92, z: 48 },
+  { x: -82, z: 86 },
+  { x: -42, z: 96 },
+  { x: 0, z: 84 },
+  { x: 44, z: 96 },
+  { x: 84, z: 84 },
+  { x: 96, z: 44 },
+
+  // 3. Koridor S-Bend Barat & Timur
+  { x: -100, z: -18 },
+  { x: -80, z: 0 },
+  { x: -100, z: 22 },
+  { x: 100, z: -16 },
+  { x: 80, z: 0 },
+  { x: 100, z: 20 },
+
+  // 4. Koridor Bobolan Tengah (Persimpangan Celah Bebatuan)
+  { x: -54, z: -14 },
   { x: -26, z: 8 },
+  { x: 0, z: 0 },
   { x: 26, z: -8 },
+  { x: 54, z: 14 },
+  { x: 14, z: -54 },
   { x: -8, z: -26 },
   { x: 8, z: 26 },
-  { x: -82, z: -86 },
-  { x: 84, z: -84 },
-  { x: -82, z: 86 },
-  { x: 84, z: 84 },
-  { x: -80, z: 0 },
-  { x: 80, z: 0 },
-  { x: 0, z: -84 },
-  { x: 0, z: 84 },
+  { x: -14, z: 54 },
 ];
 
 /**

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import { CHARACTERS } from '../../shared/characters.ts';
-import { GAME_CONSTANTS } from '../../shared/arena.ts';
+import { GAME_CONSTANTS, isPointInGrassPatch } from '../../shared/arena.ts';
 import { PlayerNetState } from '../../shared/types.ts';
 import { getContactShadowTexture } from '../../utils/textures.ts';
 import { WeaponMesh3D } from './ProjectilesRenderer.tsx';
@@ -185,12 +185,24 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
     // Ambil state real-time langsung dari Map networkManager agar 60fps tanpa tunggu re-render React
     const live = networkManager.players.get(player.id) || player;
     const localRef = localPlayerId ? networkManager.players.get(localPlayerId) : undefined;
-
-    if (!isLocal && live.isHiddenInGrass && localRef) {
-      const d = Math.hypot(live.x - localRef.x, live.z - localRef.z);
-      groupRef.current.visible = d <= GAME_CONSTANTS.GRASS_PROXIMITY_DETECT;
+    // Visibilitas rumput & status gugur real-time 60fps
+    if (!isLocal) {
+      if (live.isDead) {
+        groupRef.current.visible = false;
+        return;
+      }
+      if (live.isHiddenInGrass) {
+        // Lawan di rumput 100% tidak terlihat kecuali pemain lokal berada di rumput yang SAMA persis
+        const enemyPatch = isPointInGrassPatch(live.x, live.z);
+        const localPatch = localRef ? isPointInGrassPatch(localRef.x, localRef.z) : null;
+        const inSameBush = Boolean(localPatch && enemyPatch && localPatch.id === enemyPatch.id);
+        groupRef.current.visible = inSameBush;
+        if (!inSameBush) return;
+      } else {
+        groupRef.current.visible = true;
+      }
     } else {
-      groupRef.current.visible = true;
+      groupRef.current.visible = !live.isDead;
     }
 
     if (isLocal && player.id !== 'preview') {
@@ -339,19 +351,7 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
   }
 
   if (player.isDead) {
-    return (
-      <group position={[player.x, 0.5, player.z]}>
-        <mesh position={[0, 0.5, 0]}>
-          <octahedronGeometry args={[0.5, 0]} />
-          <meshStandardMaterial color="#facc15" emissive="#eab308" emissiveIntensity={0.7} />
-        </mesh>
-        {nameplateTex && (
-          <sprite position={[0, 2.0, 0]} scale={[3.8, 1.25, 1]} renderOrder={100}>
-            <spriteMaterial map={nameplateTex} transparent opacity={0.85} depthTest={false} depthWrite={false} />
-          </sprite>
-        )}
-      </group>
-    );
+    return null;
   }
 
   const isFrozen = player.statusEffect === 'frozen';
@@ -669,8 +669,8 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
         </group>
       )}
 
-      {/* 8. PAPAN NAMA, HP BAR & EMOJI SPRITE (Selalu terlihat jelas di atas kepala pemain) */}
-      {nameplateTex && !isEnemyHiddenNear && (
+      {/* 8. PAPAN NAMA, HP BAR & EMOJI SPRITE (Selalu terlihat jelas di atas kepala pemain saat terlihat) */}
+      {nameplateTex && (
         <sprite position={[0, 3.65, 0]} scale={[4.4, 1.45, 1]} renderOrder={100}>
           <spriteMaterial map={nameplateTex} transparent depthTest={false} depthWrite={false} />
         </sprite>

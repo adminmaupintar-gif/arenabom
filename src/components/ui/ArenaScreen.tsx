@@ -18,6 +18,7 @@ import {
   RoomMode,
 } from '../../shared/types.ts';
 import { WEAPONS } from '../../shared/weapons.ts';
+import { isPointInGrassPatch } from '../../shared/arena.ts';
 
 interface ArenaScreenProps {
   nickname: string;
@@ -259,7 +260,14 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         for (const p of networkManager.players.values()) {
           if (p.id === local.id || p.isDead || p.isShielded) continue;
           const d = Math.hypot(p.x - local.x, p.z - local.z);
-          if (p.isHiddenInGrass && d > 8) continue;
+          if (p.isHiddenInGrass) {
+            const pPatch = isPointInGrassPatch(p.x, p.z);
+            const localPatch = isPointInGrassPatch(local.x, local.z);
+            // Lawan di rumput tidak bisa dikunci otomatis kecuali pemain lokal berada di semak rumput yang sama
+            if (!localPatch || !pPatch || localPatch.id !== pPatch.id) {
+              continue;
+            }
+          }
           if (d < nearestDist) {
             nearestDist = d;
             fireAngle = Math.atan2(p.x - local.x, p.z - local.z);

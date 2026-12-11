@@ -140,7 +140,7 @@ export class ArenaRoom extends Room<any> {
       options.selectedWeapon || 'bom'
     );
 
-    const spawn = this.getFarthestSpawnPoint();
+    const spawn = this.getFarthestSpawnPoint(client.sessionId);
 
     const player = new PlayerSchema();
     player.id = client.sessionId;
@@ -784,7 +784,7 @@ export class ArenaRoom extends Room<any> {
     if (victim.lives > 0) {
       setTimeout(() => {
         if (!this.state.players.has(victim.id)) return;
-        const spawn = this.getFarthestSpawnPoint();
+        const spawn = this.getFarthestSpawnPoint(victim.id);
         victim.x = spawn.x;
         victim.z = spawn.z;
         victim.vx = 0;
@@ -845,32 +845,49 @@ export class ArenaRoom extends Room<any> {
   }
 
   /**
-   * Mengembalikan titik spawn yang paling jauh dari kerumunan musuh
+   * Mengembalikan titik spawn yang tersebar di titik berbeda dan paling aman dari tabrakan
    */
-  private getFarthestSpawnPoint(): { x: number; z: number } {
-    if (this.state.players.size === 0) {
-      const idx = Math.floor(Math.random() * SPAWN_POINTS.length);
-      return SPAWN_POINTS[idx];
-    }
-
-    let bestPoint = SPAWN_POINTS[0];
-    let maxMinDist = -1;
-
-    for (const point of SPAWN_POINTS) {
-      let minDistToPlayer = Infinity;
-      this.state.players.forEach((player: PlayerSchemaType) => {
-        if (!player.isDead) {
-          const d = distance2D(point.x, point.z, player.x, player.z);
-          if (d < minDistToPlayer) minDistToPlayer = d;
-        }
-      });
-      if (minDistToPlayer > maxMinDist) {
-        maxMinDist = minDistToPlayer;
-        bestPoint = point;
+  private getFarthestSpawnPoint(excludePlayerId?: string): { x: number; z: number } {
+    const activePlayers: Array<{ x: number; z: number }> = [];
+    this.state.players.forEach((p: PlayerSchemaType) => {
+      if (p.id !== excludePlayerId && !p.isDead) {
+        activePlayers.push({ x: p.x, z: p.z });
       }
+    });
+
+    if (activePlayers.length === 0) {
+      const idx = Math.floor(Math.random() * SPAWN_POINTS.length);
+      const chosen = SPAWN_POINTS[idx];
+      return { x: chosen.x, z: chosen.z };
     }
 
-    return bestPoint;
+    // Hitung jarak terdekat setiap titik spawn ke pemain mana pun yang sedang aktif
+    const scoredPoints = SPAWN_POINTS.map((pt) => {
+      let minDist = Infinity;
+      for (const ap of activePlayers) {
+        const d = distance2D(pt.x, pt.z, ap.x, ap.z);
+        if (d < minDist) minDist = d;
+      }
+      return { pt, minDist };
+    });
+
+    // Urutkan dari yang paling aman (jarak terjauh dari pemain aktif)
+    scoredPoints.sort((a, b) => b.minDist - a.minDist);
+
+    // Ambil beberapa titik teraman (jarak minimal 14 meter dari pemain lain)
+    // agar banyak siswa yang respawn atau masuk tidak terkumpul di 1 titik yang sama
+    const safeCandidates = scoredPoints.filter((s) => s.minDist >= 14.0);
+    const pool = safeCandidates.length >= 3 ? safeCandidates.slice(0, 5) : scoredPoints.slice(0, 3);
+    const picked = pool[Math.floor(Math.random() * pool.length)].pt;
+
+    // Tambahkan variasi jarak kecil (jitter 0.8 - 1.8m) agar pemain tidak persis menindih satu sama lain
+    const jitterAngle = Math.random() * Math.PI * 2;
+    const jitterDist = 0.8 + Math.random() * 1.0;
+    const jx = picked.x + Math.cos(jitterAngle) * jitterDist;
+    const jz = picked.z + Math.sin(jitterAngle) * jitterDist;
+    const col = checkArenaCollision(jx, jz, GAME_CONSTANTS.PLAYER_RADIUS);
+
+    return col.collided ? { x: picked.x, z: picked.z } : { x: jx, z: jz };
   }
 
   // BOT AI sederhana untuk meramaikan arena
@@ -878,7 +895,7 @@ export class ArenaRoom extends Room<any> {
     const botId = `bot_${this.botIdCounter++}`;
     const botWeapons: WeaponType[] = ['bom', 'es', 'api', 'batu', 'lumpur', 'petir'];
     const botWeapon = botWeapons[Math.floor(Math.random() * botWeapons.length)];
-    const spawn = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
+    const spawn = this.getFarthestSpawnPoint(botId);
 
     const botNames = ['Kancil Pintar', 'Gajah Lucu', 'Kucing Oren', 'Robo Bot', 'Ninja Bayang', 'Dino Mini'];
     const botName = botNames[Math.floor(Math.random() * botNames.length)] + ` #${this.botIdCounter}`;

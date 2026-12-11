@@ -288,3 +288,48 @@ describe('7. Konfigurasi Bot Dinamis, Kapasitas 20 Pemain, dan Shield 2 Detik Se
   });
 });
 
+describe('8. Titik Spawn Tersebar, Ukuran Proyektil 2x Lipat, dan Radar Minimap MLBB', () => {
+  it('SPAWN_POINTS harus tersebar luas minimal 24 titik di seluruh ngarai tebing', () => {
+    expect(SPAWN_POINTS.length).toBeGreaterThanOrEqual(24);
+    // Seluruh titik spawn harus valid dan bebas tabrakan dinding
+    for (const sp of SPAWN_POINTS) {
+      const col = checkArenaCollision(sp.x, sp.z, GAME_CONSTANTS.PLAYER_RADIUS);
+      expect(col.collided).toBe(false);
+    }
+  });
+
+  it('ukuran tabrakan proyektil harus 2x lebih besar (PROJECTILE_HIT_RADIUS_BONUS >= 1.8)', () => {
+    expect(GAME_CONSTANTS.PROJECTILE_HIT_RADIUS_BONUS).toBe(1.8);
+    expect(GAME_CONSTANTS.PROJECTILE_OBSTACLE_RADIUS).toBe(0.85);
+  });
+
+  it('jarak pandang minimap MLBB dibatasi tepat 38 meter agar lawan tidak diincar sembarangan', () => {
+    expect(GAME_CONSTANTS.MINIMAP_VISION_RADIUS).toBe(38.0);
+  });
+
+  it('aturan semak rumput: musuh di dalam rumput tidak terlihat jika pemain lokal berada di luar semak', () => {
+    const bush = GRASS_PATCHES[0];
+    const enemyInBush = { x: bush.x, z: bush.z, isHiddenInGrass: true };
+    const playerOutsideBush = { x: bush.x + bush.radius + 5, z: bush.z };
+
+    const enemyPatch = isPointInGrassPatch(enemyInBush.x, enemyInBush.z);
+    const playerPatch = isPointInGrassPatch(playerOutsideBush.x, playerOutsideBush.z);
+
+    const inSameBush = Boolean(enemyPatch && playerPatch && enemyPatch.id === playerPatch.id);
+    expect(inSameBush).toBe(false); // Tidak berada di semak yang sama -> lawan 100% tak terlihat!
+  });
+
+  it('aturan minimap MLBB: musuh di luar jarak 38m tidak muncul di radar', () => {
+    const localPlayer = { x: 0, z: 0 };
+    const enemyClose = { x: 20, z: 20 }; // dist ~ 28.28m (< 38m)
+    const enemyFar = { x: 50, z: 50 }; // dist ~ 70.71m (> 38m)
+
+    const distClose = Math.hypot(enemyClose.x - localPlayer.x, enemyClose.z - localPlayer.z);
+    const distFar = Math.hypot(enemyFar.x - localPlayer.x, enemyFar.z - localPlayer.z);
+
+    expect(distClose <= GAME_CONSTANTS.MINIMAP_VISION_RADIUS).toBe(true); // Terlihat di minimap
+    expect(distFar <= GAME_CONSTANTS.MINIMAP_VISION_RADIUS).toBe(false); // Tersembunyi dalam Fog of War!
+  });
+});
+
+

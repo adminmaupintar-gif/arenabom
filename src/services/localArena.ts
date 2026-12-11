@@ -95,7 +95,7 @@ export class LocalArenaSimulator {
     this.roomCode = options.roomCode || 'PUBLIK';
     this.localPlayerId = `local_${options.deviceId.slice(0, 8)}`;
 
-    const spawn = SPAWN_POINTS[0] || { x: 0, z: 0 };
+    const spawn = this.getFarthestSpawnPoint();
     const localPlayer: PlayerNetState = {
       id: this.localPlayerId,
       deviceId: options.deviceId,
@@ -144,7 +144,7 @@ export class LocalArenaSimulator {
 
     for (let i = 0; i < botCount; i++) {
       const botId = `bot_${i + 1}`;
-      const botSpawn = SPAWN_POINTS[(i + 2) % SPAWN_POINTS.length] || { x: 20 - i * 10, z: -20 };
+      const botSpawn = this.getFarthestSpawnPoint(botId);
       const bot: PlayerNetState = {
         id: botId,
         deviceId: botId,
@@ -701,22 +701,40 @@ export class LocalArenaSimulator {
     }
   }
 
-  private getFarthestSpawnPoint(): { x: number; z: number } {
-    let best = SPAWN_POINTS[0];
-    let maxMinDist = -1;
-    for (const point of SPAWN_POINTS) {
-      let minDist = Infinity;
-      this.players.forEach((p) => {
-        if (!p.isDead) {
-          const d = distance2D(point.x, point.z, p.x, p.z);
-          if (d < minDist) minDist = d;
-        }
-      });
-      if (minDist > maxMinDist) {
-        maxMinDist = minDist;
-        best = point;
+  private getFarthestSpawnPoint(excludePlayerId?: string): { x: number; z: number } {
+    const activePlayers: Array<{ x: number; z: number }> = [];
+    this.players.forEach((p) => {
+      if (p.id !== excludePlayerId && !p.isDead) {
+        activePlayers.push({ x: p.x, z: p.z });
       }
+    });
+
+    if (activePlayers.length === 0) {
+      const idx = Math.floor(Math.random() * SPAWN_POINTS.length);
+      const chosen = SPAWN_POINTS[idx];
+      return { x: chosen.x, z: chosen.z };
     }
-    return best;
+
+    const scoredPoints = SPAWN_POINTS.map((pt) => {
+      let minDist = Infinity;
+      for (const ap of activePlayers) {
+        const d = distance2D(pt.x, pt.z, ap.x, ap.z);
+        if (d < minDist) minDist = d;
+      }
+      return { pt, minDist };
+    });
+
+    scoredPoints.sort((a, b) => b.minDist - a.minDist);
+    const safeCandidates = scoredPoints.filter((s) => s.minDist >= 14.0);
+    const pool = safeCandidates.length >= 3 ? safeCandidates.slice(0, 5) : scoredPoints.slice(0, 3);
+    const picked = pool[Math.floor(Math.random() * pool.length)].pt;
+
+    const jitterAngle = Math.random() * Math.PI * 2;
+    const jitterDist = 0.8 + Math.random() * 1.0;
+    const jx = picked.x + Math.cos(jitterAngle) * jitterDist;
+    const jz = picked.z + Math.sin(jitterAngle) * jitterDist;
+    const col = checkArenaCollision(jx, jz, GAME_CONSTANTS.PLAYER_RADIUS);
+
+    return col.collided ? { x: picked.x, z: picked.z } : { x: jx, z: jz };
   }
 }
