@@ -21,7 +21,11 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
     e.stopPropagation();
     setActive(true);
     touchIdRef.current = e.pointerId;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Abaikan pada browser lama yang tidak mendukung pointer capture
+    }
     updateKnob(e.clientX, e.clientY);
   };
 

@@ -1,0 +1,629 @@
+import {
+  FirePuddleNetState,
+  PlayerNetState,
+  ProjectileNetState,
+  WeaponType,
+} from '../shared/types.ts';
+import {
+  GAME_CONSTANTS,
+  SPAWN_POINTS,
+  checkArenaCollision,
+  isPointInGrassPatch,
+} from '../shared/arena.ts';
+import { distance2D, reflectVector2D } from '../shared/math.ts';
+import { WEAPONS } from '../shared/weapons.ts';
+
+export interface LocalArenaCallbacks {
+  onBombExplode: (data: { x: number; z: number; radius: number }) => void;
+  onRockBounce: (data: { x: number; z: number; bounceCount: number }) => void;
+  onStatusEffect: (data: { targetId: string; type: string; duration: number }) => void;
+  onFloatingDamage: (data: {
+    targetId: string;
+    damage: number;
+    x: number;
+    y: number;
+    z: number;
+    weaponType: string;
+  }) => void;
+  onPlayerKnockout: (data: {
+    victimId: string;
+    victimName: string;
+    killerId: string | null;
+    x: number;
+    z: number;
+    livesRemaining: number;
+    timestamp: number;
+  }) => void;
+  onLivesDepleted: () => void;
+  onSync: () => void;
+}
+
+interface InternalCooldown {
+  lastAttackTime: number;
+  lastBurnTickTime: number;
+  freezeImmunityTimer: number;
+  grassRevealUntil: number;
+}
+
+export class LocalArenaSimulator {
+  public players: Map<string, PlayerNetState>;
+  public projectiles: Map<string, ProjectileNetState>;
+  public firePuddles: Map<string, FirePuddleNetState>;
+  public localPlayerId: string;
+  public roomCode: string;
+
+  private callbacks: LocalArenaCallbacks;
+  private cooldowns: Map<string, InternalCooldown> = new Map();
+  private loopId: ReturnType<typeof setInterval> | null = null;
+  private projCounter = 1;
+  private puddleCounter = 1;
+  private lastTickAt = Date.now();
+  private botTargetAngles: Map<string, number> = new Map();
+
+  constructor(
+    playersMap: Map<string, PlayerNetState>,
+    projectilesMap: Map<string, ProjectileNetState>,
+    firePuddlesMap: Map<string, FirePuddleNetState>,
+    callbacks: LocalArenaCallbacks
+  ) {
+    this.players = playersMap;
+    this.projectiles = projectilesMap;
+    this.firePuddles = firePuddlesMap;
+    this.callbacks = callbacks;
+    this.localPlayerId = 'local_player';
+    this.roomCode = 'PUBLIK';
+  }
+
+  public start(options: {
+    deviceId: string;
+    name: string;
+    characterId: string;
+    colorVariant: number;
+    selectedWeapon: WeaponType;
+    roomCode: string;
+  }) {
+    this.stop();
+    this.players.clear();
+    this.projectiles.clear();
+    this.firePuddles.clear();
+    this.cooldowns.clear();
+
+    this.roomCode = options.roomCode || 'PUBLIK';
+    this.localPlayerId = `local_${options.deviceId.slice(0, 8)}`;
+
+    const spawn = SPAWN_POINTS[0] || { x: 0, z: 0 };
+    const localPlayer: PlayerNetState = {
+      id: this.localPlayerId,
+      deviceId: options.deviceId,
+      name: options.name || 'Jagoan',
+      characterId: options.characterId || 'budi_petualang',
+      colorVariant: options.colorVariant ?? 0,
+      x: spawn.x,
+      z: spawn.z,
+      rotation: 0,
+      vx: 0,
+      vz: 0,
+      hp: GAME_CONSTANTS.MAX_HP,
+      maxHp: GAME_CONSTANTS.MAX_HP,
+      lives: GAME_CONSTANTS.STARTING_LIVES,
+      selectedWeapon: options.selectedWeapon || 'bom',
+      statusEffect: 'none',
+      statusEffectTimer: 0,
+      isShielded: true,
+      shieldTimer: GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS,
+      isHiddenInGrass: false,
+      isDead: false,
+      kills: 0,
+      ping: 12,
+      isBot: false,
+    };
+
+    this.players.set(this.localPlayerId, localPlayer);
+    this.cooldowns.set(this.localPlayerId, {
+      lastAttackTime: 0,
+      lastBurnTickTime: 0,
+      freezeImmunityTimer: 0,
+      grassRevealUntil: 0,
+    });
+
+    // Spawn 4 bot lincah agar arena Vercel / offline seru & kompetitif
+    const botCount = Math.max(4, GAME_CONSTANTS.MIN_BOTS);
+    const botWeapons: WeaponType[] = ['bom', 'es', 'api', 'batu', 'lumpur', 'petir'];
+    const botNames = ['Kancil Pintar', 'Robo Kilat', 'Dino Tangguh', 'Ninja Bayang', 'Kucing Oren'];
+
+    for (let i = 0; i < botCount; i++) {
+      const botId = `bot_${i + 1}`;
+      const botSpawn = SPAWN_POINTS[(i + 2) % SPAWN_POINTS.length] || { x: 20 - i * 10, z: -20 };
+      const bot: PlayerNetState = {
+        id: botId,
+        deviceId: botId,
+        name: `${botNames[i % botNames.length]} #${i + 1}`,
+        characterId: i % 2 === 0 ? 'robo_z' : 'ninja_kaito',
+        colorVariant: i % 3,
+        x: botSpawn.x,
+        z: botSpawn.z,
+        rotation: Math.random() * Math.PI * 2,
+        vx: 0,
+        vz: 0,
+        hp: GAME_CONSTANTS.MAX_HP,
+        maxHp: GAME_CONSTANTS.MAX_HP,
+        lives: 2,
+        selectedWeapon: botWeapons[i % botWeapons.length],
+        statusEffect: 'none',
+        statusEffectTimer: 0,
+        isShielded: false,
+        shieldTimer: 0,
+        isHiddenInGrass: false,
+        isDead: false,
+        kills: 0,
+        ping: 15,
+        isBot: true,
+      };
+      this.players.set(botId, bot);
+      this.cooldowns.set(botId, {
+        lastAttackTime: Date.now() + Math.random() * 1600,
+        lastBurnTickTime: 0,
+        freezeImmunityTimer: 0,
+        grassRevealUntil: 0,
+      });
+    }
+
+    this.lastTickAt = Date.now();
+    this.loopId = setInterval(() => this.tick(), 40);
+    this.callbacks.onSync();
+  }
+
+  public stop() {
+    if (this.loopId) {
+      clearInterval(this.loopId);
+      this.loopId = null;
+    }
+  }
+
+  public handleLocalInput(moveX: number, moveZ: number, aimAngle: number, attack: boolean) {
+    const player = this.players.get(this.localPlayerId);
+    if (!player || player.isDead || player.statusEffect === 'frozen') return;
+
+    const rawAim = Number.isFinite(aimAngle) ? aimAngle : player.rotation;
+    player.rotation = rawAim;
+
+    const mag = Math.hypot(moveX, moveZ);
+    if (mag > 0.05) {
+      const speed =
+        player.statusEffect === 'slowed'
+          ? GAME_CONSTANTS.PLAYER_SLOW_SPEED
+          : GAME_CONSTANTS.PLAYER_SPEED;
+      player.vx = (moveX / Math.max(1, mag)) * speed;
+      player.vz = (moveZ / Math.max(1, mag)) * speed;
+    } else {
+      player.vx = 0;
+      player.vz = 0;
+    }
+
+    if (attack && player.lives > 0) {
+      const now = Date.now();
+      const cd = this.cooldowns.get(this.localPlayerId);
+      const weapon = WEAPONS[player.selectedWeapon as WeaponType] || WEAPONS.bom;
+      if (cd && now - cd.lastAttackTime >= weapon.cooldown * 1000) {
+        cd.lastAttackTime = now;
+        cd.grassRevealUntil = now + GAME_CONSTANTS.GRASS_REVEAL_SECONDS * 1000;
+        this.spawnProjectile(this.localPlayerId, player.selectedWeapon, player.x, player.z, rawAim);
+      }
+    }
+  }
+
+  public refillLocalLife(newLives: number) {
+    const player = this.players.get(this.localPlayerId);
+    if (!player) return;
+    player.lives = Math.min(GAME_CONSTANTS.MAX_LIVES, Math.max(0, newLives));
+    if (player.isDead && player.lives > 0) {
+      const spawn = this.getFarthestSpawnPoint();
+      player.x = spawn.x;
+      player.z = spawn.z;
+      player.hp = GAME_CONSTANTS.MAX_HP;
+      player.isDead = false;
+      player.isShielded = true;
+      player.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS;
+    }
+    this.callbacks.onSync();
+  }
+
+  public changeLocalWeapon(newWeapon: WeaponType) {
+    const player = this.players.get(this.localPlayerId);
+    if (!player) return;
+    player.selectedWeapon = newWeapon;
+    this.callbacks.onSync();
+  }
+
+  public sendEmoji(emoji: string) {
+    const player = this.players.get(this.localPlayerId);
+    if (!player) return;
+    player.activeEmoji = emoji;
+    player.emojiTimer = 3.0;
+    this.callbacks.onSync();
+  }
+
+  private spawnProjectile(
+    shooterId: string,
+    weaponType: WeaponType,
+    startX: number,
+    startZ: number,
+    aimAngle: number
+  ) {
+    const weapon = WEAPONS[weaponType] || WEAPONS.bom;
+    const id = `lproj_${this.projCounter++}`;
+    const spd = weapon.kecepatan;
+    const proj: ProjectileNetState = {
+      id,
+      shooterId,
+      weaponType,
+      x: startX + Math.sin(aimAngle) * 1.5,
+      y: 1.2,
+      z: startZ + Math.cos(aimAngle) * 1.5,
+      vx: Math.sin(aimAngle) * spd,
+      vy: weaponType === 'bom' ? 8.5 : 0,
+      vz: Math.cos(aimAngle) * spd,
+      hasBounced: false,
+      bounceCount: 0,
+      createdAt: Date.now(),
+      lifetime: weaponType === 'bom' ? 2.2 : weapon.jarakMaksimal / spd,
+    };
+    this.projectiles.set(id, proj);
+  }
+
+  private tick() {
+    const now = Date.now();
+    const dt = Math.min(0.06, Math.max(0.01, (now - this.lastTickAt) / 1000));
+    this.lastTickAt = now;
+
+    // 1. Update pemain & bot
+    this.players.forEach((player, id) => {
+      if ((player.emojiTimer ?? 0) > 0) {
+        player.emojiTimer = (player.emojiTimer ?? 0) - dt;
+        if ((player.emojiTimer ?? 0) <= 0) player.activeEmoji = '';
+      }
+
+      if (player.isShielded) {
+        player.shieldTimer -= dt;
+        if (player.shieldTimer <= 0) {
+          player.isShielded = false;
+          player.shieldTimer = 0;
+        }
+      }
+
+      const cd = this.cooldowns.get(id);
+      if (cd && cd.freezeImmunityTimer > 0) {
+        cd.freezeImmunityTimer -= dt;
+      }
+
+      if (player.statusEffectTimer > 0) {
+        player.statusEffectTimer -= dt;
+        if (player.statusEffect === 'burning' && cd && now - cd.lastBurnTickTime >= 1000) {
+          cd.lastBurnTickTime = now;
+          this.applyDamage(player, 8, 'api', null);
+        }
+        if (player.statusEffectTimer <= 0) {
+          if (player.statusEffect === 'frozen' && cd) {
+            cd.freezeImmunityTimer = GAME_CONSTANTS.FREEZE_IMMUNITY_SECONDS;
+          }
+          player.statusEffect = 'none';
+          player.statusEffectTimer = 0;
+        }
+      }
+
+      // Gerak bot (pemain lokal sudah diprediksi 60fps oleh NetworkManager.stepLocalPrediction)
+      if (player.isBot && !player.isDead && player.statusEffect !== 'frozen') {
+        this.updateBot(player, id, now);
+        const nextX = player.x + player.vx * dt;
+        const nextZ = player.z + player.vz * dt;
+        const col = checkArenaCollision(nextX, nextZ, GAME_CONSTANTS.PLAYER_RADIUS);
+        if (!col.collided) {
+          player.x = nextX;
+          player.z = nextZ;
+        } else {
+          player.x = nextX + col.normalX * col.penetration;
+          player.z = nextZ + col.normalZ * col.penetration;
+          // Jika bot menabrak dinding saat patroli, balik arah halus
+          this.botTargetAngles.set(id, Math.atan2(col.normalX, col.normalZ) + (Math.random() - 0.5) * 0.8);
+        }
+      }
+
+      const revealUntil = cd?.grassRevealUntil ?? 0;
+      player.isHiddenInGrass =
+        !player.isDead &&
+        player.statusEffect !== 'burning' &&
+        now > revealUntil &&
+        isPointInGrassPatch(player.x, player.z) !== null;
+    });
+
+    // 2. Update genangan api
+    for (const [id, puddle] of Array.from(this.firePuddles.entries())) {
+      if (now > puddle.expiresAt) {
+        this.firePuddles.delete(id);
+        continue;
+      }
+      this.players.forEach((player) => {
+        if (!player.isDead && !player.isShielded) {
+          if (distance2D(player.x, player.z, puddle.x, puddle.z) <= puddle.radius + GAME_CONSTANTS.PLAYER_RADIUS) {
+            if (player.statusEffect !== 'burning') {
+              player.statusEffect = 'burning';
+              player.statusEffectTimer = 3.0;
+            }
+          }
+        }
+      });
+    }
+
+    // 3. Update proyektil
+    for (const [id, proj] of Array.from(this.projectiles.entries())) {
+      proj.lifetime -= dt;
+      if (proj.lifetime <= 0) {
+        if (proj.weaponType === 'bom') this.explodeBomb(proj);
+        else if (proj.weaponType === 'api') this.createFirePuddle(proj.x, proj.z);
+        this.projectiles.delete(id);
+        continue;
+      }
+
+      proj.x += proj.vx * dt;
+      proj.z += proj.vz * dt;
+
+      if (proj.weaponType === 'bom') {
+        proj.vy -= 9.8 * 1.5 * dt;
+        proj.y += proj.vy * dt;
+        if (proj.y <= 0.4) {
+          this.explodeBomb(proj);
+          this.projectiles.delete(id);
+          continue;
+        }
+      }
+
+      const col = checkArenaCollision(proj.x, proj.z, 0.4);
+      if (col.collided) {
+        if (proj.weaponType === 'batu') {
+          const maxBounces = GAME_CONSTANTS.STONE_MAX_BOUNCES || 3;
+          if ((proj.bounceCount || 0) < maxBounces) {
+            const reflected = reflectVector2D(proj.vx, proj.vz, col.normalX, col.normalZ);
+            proj.vx = reflected.vx;
+            proj.vz = reflected.vz;
+            proj.bounceCount = (proj.bounceCount || 0) + 1;
+            proj.hasBounced = true;
+            const pushOut = Math.max(0.65, col.penetration + 0.55);
+            proj.x += col.normalX * pushOut;
+            proj.z += col.normalZ * pushOut;
+            this.callbacks.onRockBounce({
+              x: proj.x,
+              z: proj.z,
+              bounceCount: proj.bounceCount,
+            });
+          } else {
+            this.projectiles.delete(id);
+            continue;
+          }
+        } else if (proj.weaponType === 'bom') {
+          this.explodeBomb(proj);
+          this.projectiles.delete(id);
+          continue;
+        } else if (proj.weaponType === 'api') {
+          this.createFirePuddle(proj.x, proj.z);
+          this.projectiles.delete(id);
+          continue;
+        } else {
+          this.projectiles.delete(id);
+          continue;
+        }
+      }
+
+      let hit = false;
+      this.players.forEach((target, targetId) => {
+        if (hit || targetId === proj.shooterId || target.isDead || target.isShielded) return;
+        if (distance2D(proj.x, proj.z, target.x, target.z) <= GAME_CONSTANTS.PLAYER_RADIUS + 0.5) {
+          hit = true;
+          this.handleHitPlayer(proj, target, targetId);
+          this.projectiles.delete(id);
+        }
+      });
+    }
+
+    this.callbacks.onSync();
+  }
+
+  private explodeBomb(proj: ProjectileNetState) {
+    const radius = WEAPONS.bom.radiusEfek || 4.5;
+    const baseDamage = WEAPONS.bom.damage;
+    this.callbacks.onBombExplode({ x: proj.x, z: proj.z, radius });
+
+    this.players.forEach((player) => {
+      if (player.isDead || player.isShielded) return;
+      const dist = distance2D(proj.x, proj.z, player.x, player.z);
+      if (dist <= radius) {
+        const factor = 1 - (dist / radius) * 0.4;
+        const dmg = Math.round(baseDamage * factor);
+        if (dist > 0.1) {
+          const knockX = player.x + ((player.x - proj.x) / dist) * 3.5;
+          const knockZ = player.z + ((player.z - proj.z) / dist) * 3.5;
+          const kCol = checkArenaCollision(knockX, knockZ, GAME_CONSTANTS.PLAYER_RADIUS);
+          player.x = kCol.collided ? knockX + kCol.normalX * kCol.penetration : knockX;
+          player.z = kCol.collided ? knockZ + kCol.normalZ * kCol.penetration : knockZ;
+        }
+        this.applyDamage(player, dmg, 'bom', proj.shooterId);
+      }
+    });
+  }
+
+  private createFirePuddle(x: number, z: number) {
+    const id = `lpud_${this.puddleCounter++}`;
+    this.firePuddles.set(id, {
+      id,
+      x,
+      z,
+      radius: 2.4,
+      expiresAt: Date.now() + 4000,
+    });
+  }
+
+  private handleHitPlayer(proj: ProjectileNetState, target: PlayerNetState, targetId: string) {
+    const weapon = WEAPONS[proj.weaponType] || WEAPONS.bom;
+    if (proj.weaponType === 'es') {
+      const cd = this.cooldowns.get(targetId);
+      if (!cd || cd.freezeImmunityTimer <= 0) {
+        target.statusEffect = 'frozen';
+        target.statusEffectTimer = weapon.durasiEfek || 2.5;
+        this.callbacks.onStatusEffect({ targetId, type: 'frozen', duration: target.statusEffectTimer });
+      }
+    } else if (proj.weaponType === 'api') {
+      target.statusEffect = 'burning';
+      target.statusEffectTimer = weapon.durasiEfek || 3.0;
+      this.createFirePuddle(target.x, target.z);
+      this.callbacks.onStatusEffect({ targetId, type: 'burning', duration: target.statusEffectTimer });
+    } else if (proj.weaponType === 'lumpur') {
+      target.statusEffect = 'slowed';
+      target.statusEffectTimer = weapon.durasiEfek || 3.0;
+      this.callbacks.onStatusEffect({ targetId, type: 'slowed', duration: target.statusEffectTimer });
+    } else if (proj.weaponType === 'batu') {
+      const len = Math.hypot(proj.vx, proj.vz);
+      if (len > 0.1) {
+        const knockX = target.x + (proj.vx / len) * 3.0;
+        const knockZ = target.z + (proj.vz / len) * 3.0;
+        const kCol = checkArenaCollision(knockX, knockZ, GAME_CONSTANTS.PLAYER_RADIUS);
+        target.x = kCol.collided ? knockX + kCol.normalX * kCol.penetration : knockX;
+        target.z = kCol.collided ? knockZ + kCol.normalZ * kCol.penetration : knockZ;
+      }
+    }
+
+    this.applyDamage(target, weapon.damage, proj.weaponType, proj.shooterId);
+  }
+
+  private applyDamage(
+    target: PlayerNetState,
+    damage: number,
+    weaponType: string,
+    shooterId: string | null
+  ) {
+    if (target.isDead || target.isShielded) return;
+    target.hp = Math.max(0, target.hp - damage);
+
+    this.callbacks.onFloatingDamage({
+      targetId: target.id,
+      damage,
+      x: target.x,
+      y: 1.8,
+      z: target.z,
+      weaponType,
+    });
+
+    if (target.hp <= 0) {
+      target.lives = Math.max(0, target.lives - 1);
+      target.isDead = true;
+      target.statusEffect = 'none';
+      target.statusEffectTimer = 0;
+
+      if (shooterId && shooterId !== target.id) {
+        const killer = this.players.get(shooterId);
+        if (killer) killer.kills += 1;
+      }
+
+      this.callbacks.onPlayerKnockout({
+        victimId: target.id,
+        victimName: target.name,
+        killerId: shooterId,
+        x: target.x,
+        z: target.z,
+        livesRemaining: target.lives,
+        timestamp: Date.now(),
+      });
+
+      if (target.isBot || target.lives > 0) {
+        if (target.isBot && target.lives <= 0) target.lives = 2; // Bot terus aktif meramaikan arena
+        setTimeout(() => {
+          const p = this.players.get(target.id);
+          if (!p || p.lives <= 0) return;
+          const spawn = this.getFarthestSpawnPoint();
+          p.x = spawn.x;
+          p.z = spawn.z;
+          p.hp = GAME_CONSTANTS.MAX_HP;
+          p.isDead = false;
+          p.isShielded = true;
+          p.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS;
+          this.callbacks.onSync();
+        }, 1800);
+      } else if (target.id === this.localPlayerId) {
+        this.callbacks.onLivesDepleted();
+      }
+    }
+  }
+
+  private updateBot(bot: PlayerNetState, botId: string, now: number) {
+    let targetX = 0;
+    let targetZ = 0;
+    let hasTarget = false;
+    let nearestDist = 35;
+
+    this.players.forEach((target, id) => {
+      if (id === botId || target.isDead || target.isShielded) return;
+      const d = distance2D(bot.x, bot.z, target.x, target.z);
+      if (target.isHiddenInGrass && d > GAME_CONSTANTS.GRASS_PROXIMITY_DETECT) return;
+      if (d < nearestDist) {
+        nearestDist = d;
+        targetX = target.x;
+        targetZ = target.z;
+        hasTarget = true;
+      }
+    });
+
+    const cd = this.cooldowns.get(botId);
+
+    if (hasTarget) {
+      const angle = Math.atan2(targetX - bot.x, targetZ - bot.z);
+      bot.rotation = angle;
+      const strafeDir = Math.sin(now * 0.0018 + (bot.colorVariant || 1) * 2.1) >= 0 ? 1 : -1;
+      const perpX = Math.cos(angle) * strafeDir;
+      const perpZ = -Math.sin(angle) * strafeDir;
+
+      if (nearestDist > 16) {
+        bot.vx = (Math.sin(angle) * 0.85 + perpX * 0.4) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
+        bot.vz = (Math.cos(angle) * 0.85 + perpZ * 0.4) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
+      } else if (nearestDist < 8) {
+        bot.vx = (-Math.sin(angle) * 0.7 + perpX * 0.65) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
+        bot.vz = (-Math.cos(angle) * 0.7 + perpZ * 0.65) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
+      } else {
+        bot.vx = perpX * (GAME_CONSTANTS.PLAYER_SPEED * 0.68);
+        bot.vz = perpZ * (GAME_CONSTANTS.PLAYER_SPEED * 0.68);
+      }
+
+      const weapon = WEAPONS[bot.selectedWeapon] || WEAPONS.bom;
+      if (cd && now - cd.lastAttackTime >= (weapon.cooldown + 0.75) * 1000) {
+        cd.lastAttackTime = now;
+        cd.grassRevealUntil = now + GAME_CONSTANTS.GRASS_REVEAL_SECONDS * 1000;
+        this.spawnProjectile(botId, bot.selectedWeapon, bot.x, bot.z, angle);
+      }
+    } else {
+      let patrolAngle = this.botTargetAngles.get(botId);
+      if (patrolAngle === undefined || Math.random() < 0.03) {
+        patrolAngle = (patrolAngle ?? bot.rotation) + (Math.random() - 0.5) * 1.4;
+        this.botTargetAngles.set(botId, patrolAngle);
+      }
+      bot.rotation = patrolAngle;
+      bot.vx = Math.sin(patrolAngle) * (GAME_CONSTANTS.PLAYER_SPEED * 0.55);
+      bot.vz = Math.cos(patrolAngle) * (GAME_CONSTANTS.PLAYER_SPEED * 0.55);
+    }
+  }
+
+  private getFarthestSpawnPoint(): { x: number; z: number } {
+    let best = SPAWN_POINTS[0];
+    let maxMinDist = -1;
+    for (const point of SPAWN_POINTS) {
+      let minDist = Infinity;
+      this.players.forEach((p) => {
+        if (!p.isDead) {
+          const d = distance2D(point.x, point.z, p.x, p.z);
+          if (d < minDist) minDist = d;
+        }
+      });
+      if (minDist > maxMinDist) {
+        maxMinDist = minDist;
+        best = point;
+      }
+    }
+    return best;
+  }
+}

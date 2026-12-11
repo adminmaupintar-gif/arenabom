@@ -13,16 +13,27 @@ interface CharacterPreviewCanvasProps {
 const PreviewEnvironment: React.FC = () => {
   const { gl, scene } = useThree();
   useEffect(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const roomEnv = new RoomEnvironment();
-    const target = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = target.texture;
-    scene.environmentIntensity = 0.6;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let roomEnv: RoomEnvironment | null = null;
+    let target: THREE.WebGLRenderTarget | null = null;
+    try {
+      pmrem = new THREE.PMREMGenerator(gl);
+      roomEnv = new RoomEnvironment();
+      target = pmrem.fromScene(roomEnv, 0.04);
+      scene.environment = target.texture;
+      scene.environmentIntensity = 0.6;
+    } catch {
+      // Abaikan jika PMREM tidak didukung GPU mobile lama
+    }
     return () => {
       scene.environment = null;
-      target.dispose();
-      roomEnv.dispose();
-      pmrem.dispose();
+      try {
+        target?.dispose();
+        roomEnv?.dispose();
+        pmrem?.dispose();
+      } catch {
+        // ignore
+      }
     };
   }, [gl, scene]);
   return null;
@@ -87,6 +98,7 @@ export const CharacterPreviewCanvas: React.FC<CharacterPreviewCanvasProps> = ({
   return (
     <div className="w-full h-full relative">
       <Canvas
+        dpr={[1, 1.75]}
         camera={{ position: [0, 1.7, 4.4], fov: 44 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
       >

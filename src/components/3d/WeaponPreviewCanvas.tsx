@@ -12,16 +12,27 @@ interface WeaponPreviewCanvasProps {
 const WeaponEnv: React.FC = () => {
   const { gl, scene } = useThree();
   useEffect(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const roomEnv = new RoomEnvironment();
-    const target = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = target.texture;
-    scene.environmentIntensity = 0.65;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let roomEnv: RoomEnvironment | null = null;
+    let target: THREE.WebGLRenderTarget | null = null;
+    try {
+      pmrem = new THREE.PMREMGenerator(gl);
+      roomEnv = new RoomEnvironment();
+      target = pmrem.fromScene(roomEnv, 0.04);
+      scene.environment = target.texture;
+      scene.environmentIntensity = 0.65;
+    } catch {
+      // Abaikan jika PMREM tidak didukung GPU mobile lama
+    }
     return () => {
       scene.environment = null;
-      target.dispose();
-      roomEnv.dispose();
-      pmrem.dispose();
+      try {
+        target?.dispose();
+        roomEnv?.dispose();
+        pmrem?.dispose();
+      } catch {
+        // ignore
+      }
     };
   }, [gl, scene]);
   return null;
@@ -48,6 +59,7 @@ export const WeaponPreviewCanvas: React.FC<WeaponPreviewCanvasProps> = ({ weapon
   return (
     <div className="w-full h-full relative">
       <Canvas
+        dpr={[1, 1.75]}
         camera={{ position: [0, 0.1, 3.2], fov: 45 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
       >

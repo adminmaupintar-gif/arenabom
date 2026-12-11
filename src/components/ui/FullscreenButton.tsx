@@ -83,7 +83,15 @@ export const FullscreenButton: React.FC<FullscreenButtonProps> = ({
         } else if (rootEl.msRequestFullscreen) {
           await rootEl.msRequestFullscreen();
         } else {
-          showNotice('Perangkat ini belum mendukung mode layar penuh.');
+          const isIOS =
+            typeof navigator !== 'undefined' &&
+            (/iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+              (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+          showNotice(
+            isIOS
+              ? 'Di iPhone/iPad Safari, ketuk ikon Bagikan lalu pilih "Tambah ke Layar Utama" untuk layar penuh!'
+              : 'Perangkat atau browser ini belum mendukung mode layar penuh.'
+          );
           return;
         }
         setIsFullscreen(true);

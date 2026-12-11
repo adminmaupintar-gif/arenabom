@@ -3,13 +3,14 @@ import { Heart, Sparkles, X, CheckCircle2, AlertCircle, RefreshCw, BookOpen } fr
 import { QuizQuestionClient } from '../../shared/types.ts';
 import { soundManager } from '../../services/audio.ts';
 import { DEVICE_ID } from '../../services/device.ts';
-import { getApiBaseUrl } from '../../services/network.ts';
+import { quizService } from '../../services/quizService.ts';
 
 interface PotionModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentLives: number;
   onLivesUpdated: (newLives: number) => void;
+  onQuizAnswered?: (correct: boolean) => void;
 }
 
 export const PotionModal: React.FC<PotionModalProps> = ({
@@ -17,9 +18,11 @@ export const PotionModal: React.FC<PotionModalProps> = ({
   onClose,
   currentLives,
   onLivesUpdated,
+  onQuizAnswered,
 }) => {
   const [lives, setLives] = useState(currentLives);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [currentQuestion, setCurrentQuestion] = useState<QuizQuestionClient | null>(null);
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -42,19 +45,21 @@ export const PotionModal: React.FC<PotionModalProps> = ({
 
   const fetchNextQuestion = async () => {
     setLoading(true);
+    setErrorMsg('');
     setResult(null);
     setSelectedChoice(null);
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/quiz/potion/question?deviceId=${encodeURIComponent(DEVICE_ID)}`);
-      const data = await res.json();
-      if (res.ok && data.question) {
+      const data = await quizService.fetchPotionQuestion(DEVICE_ID, lives);
+      if (data.ok && data.question) {
         setCurrentQuestion(data.question);
         setLives(data.currentLives ?? lives);
       } else {
         setCurrentQuestion(null);
+        if (data.error) setErrorMsg(data.error);
       }
     } catch (err) {
       console.error('[PotionModal] Gagal mengambil soal:', err);
+      setErrorMsg('Gagal memuat soal IPA. Ketuk tombol di bawah untuk mencoba lagi.');
     } finally {
       setLoading(false);
     }
@@ -64,26 +69,18 @@ export const PotionModal: React.FC<PotionModalProps> = ({
     if (loading || result || !currentQuestion || cooldownCountdown > 0) return;
 
     setSelectedChoice(choice);
+    setErrorMsg('');
     setLoading(true);
 
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/quiz/potion/answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deviceId: DEVICE_ID,
-          questionId: currentQuestion.id,
-          selectedChoice: choice,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok) {
+      const data = await quizService.submitPotionAnswer(DEVICE_ID, currentQuestion.id, choice, lives);
+      if (data.ok) {
         setResult({
           correct: data.correct,
           explanation: data.pembahasan,
           correctAnswerText: data.correctAnswerText,
         });
+        onQuizAnswered?.(Boolean(data.correct));
 
         if (data.correct) {
           soundManager.playCorrectFanfare();
@@ -103,9 +100,14 @@ export const PotionModal: React.FC<PotionModalProps> = ({
             });
           }, 1000);
         }
+      } else {
+        setSelectedChoice(null);
+        setErrorMsg(data.error || 'Tunggu sebentar sebelum memilih jawaban lagi.');
       }
     } catch (err) {
       console.error('[PotionModal] Gagal validasi jawaban:', err);
+      setSelectedChoice(null);
+      setErrorMsg('Terjadi kendala saat memeriksa jawaban.');
     } finally {
       setLoading(false);
     }
@@ -160,6 +162,12 @@ export const PotionModal: React.FC<PotionModalProps> = ({
           </div>
           <span className="text-xs font-extrabold text-amber-400 ml-1">({lives}/2)</span>
         </div>
+
+        {errorMsg && (
+          <div className="w-full mb-3 bg-rose-950/85 border border-rose-500/70 text-rose-200 px-3 py-2 rounded-2xl text-xs font-bold">
+            {errorMsg}
+          </div>
+        )}
 
         {/* KONTEN KUIS */}
         {lives >= 2 && !currentQuestion ? (

@@ -4,13 +4,14 @@ import { WEAPON_LIST } from '../../shared/weapons.ts';
 import { WeaponConfig, WeaponType, QuizQuestionClient } from '../../shared/types.ts';
 import { soundManager } from '../../services/audio.ts';
 import { DEVICE_ID } from '../../services/device.ts';
-import { getApiBaseUrl } from '../../services/network.ts';
+import { quizService } from '../../services/quizService.ts';
 
 interface WeaponSwapModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentWeapon: WeaponType;
   onWeaponChanged: (newWeapon: WeaponType) => void;
+  onQuizAnswered?: (correct: boolean) => void;
 }
 
 export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
@@ -18,9 +19,11 @@ export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
   onClose,
   currentWeapon,
   onWeaponChanged,
+  onQuizAnswered,
 }) => {
   const [selectedTarget, setSelectedTarget] = useState<WeaponConfig | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [correctCount, setCorrectCount] = useState(0);
   const [targetCount, setTargetCount] = useState(3);
   const [currentQuestion, setCurrentQuestion] = useState<QuizQuestionClient | null>(null);
@@ -35,28 +38,24 @@ export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
   const handleStartChallenge = async (target: WeaponConfig) => {
     setSelectedTarget(target);
     setLoading(true);
+    setErrorMsg('');
     setCorrectCount(0);
     setCompleted(false);
     setResult(null);
+    setSelectedChoice(null);
 
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/quiz/weapon-swap/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deviceId: DEVICE_ID,
-          targetWeapon: target.id,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.question) {
+      const data = await quizService.startWeaponSwap(DEVICE_ID, target.id);
+      if (data.ok && data.question) {
         setCurrentQuestion(data.question);
         setCorrectCount(data.correctCount);
         setTargetCount(data.targetCount || 3);
+      } else {
+        setErrorMsg(data.error || 'Gagal memulai kuis ganti senjata.');
       }
     } catch (err) {
       console.error('[WeaponSwapModal] Gagal memulai sesi ganti senjata:', err);
+      setErrorMsg('Gagal memuat soal IPA. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -66,26 +65,18 @@ export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
     if (loading || result || !currentQuestion) return;
 
     setSelectedChoice(choice);
+    setErrorMsg('');
     setLoading(true);
 
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/quiz/weapon-swap/answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deviceId: DEVICE_ID,
-          questionId: currentQuestion.id,
-          selectedChoice: choice,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok) {
+      const data = await quizService.submitWeaponSwapAnswer(DEVICE_ID, currentQuestion.id, choice);
+      if (data.ok) {
         setResult({
           correct: data.correct,
           explanation: data.pembahasan,
           correctAnswerText: data.correctAnswerText,
         });
+        onQuizAnswered?.(Boolean(data.correct));
 
         if (data.correct) {
           soundManager.playCorrectFanfare();
@@ -105,9 +96,14 @@ export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
         } else {
           soundManager.playWrongBuzz();
         }
+      } else {
+        setSelectedChoice(null);
+        setErrorMsg('Tunggu sebentar sebelum memilih jawaban lagi.');
       }
     } catch (err) {
       console.error('[WeaponSwapModal] Gagal mengirim jawaban:', err);
+      setSelectedChoice(null);
+      setErrorMsg('Terjadi kendala saat memeriksa jawaban.');
     } finally {
       setLoading(false);
     }
@@ -116,8 +112,9 @@ export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
   const handleNextAfterWrong = () => {
     if (!selectedTarget) return;
     setLoading(true);
-    fetch(`${getApiBaseUrl()}/api/quiz/weapon-swap/question?deviceId=${encodeURIComponent(DEVICE_ID)}`)
-      .then((r) => r.json())
+    setErrorMsg('');
+    quizService
+      .fetchWeaponSwapQuestion(DEVICE_ID)
       .then((d) => {
         if (d.question) {
           setCurrentQuestion(d.question);
@@ -148,6 +145,12 @@ export const WeaponSwapModal: React.FC<WeaponSwapModalProps> = ({
         <p className="text-xs text-slate-300 mt-1 max-w-sm">
           Jawab <span className="font-extrabold text-white">3 Soal IPA Gaya &amp; Usaha</span> dengan benar untuk membuka senjata pilihanmu!
         </p>
+
+        {errorMsg && (
+          <div className="w-full mt-3 bg-rose-950/85 border border-rose-500/70 text-rose-200 px-3 py-2 rounded-2xl text-xs font-bold">
+            {errorMsg}
+          </div>
+        )}
 
         {!selectedTarget ? (
           <div className="w-full mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">

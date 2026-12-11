@@ -8,6 +8,7 @@ import {
 } from '../../shared/types.ts';
 import { checkArenaCollision, GAME_CONSTANTS, isPointInGrassPatch } from '../../shared/arena.ts';
 import { soundManager } from './audio.ts';
+import { LocalArenaSimulator } from './localArena.ts';
 
 export type NetworkStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -50,8 +51,66 @@ export interface JoinArenaOptions {
   roomId?: string;
 }
 
+interface LocalRoomRecord {
+  roomCode: string;
+  roomId: string;
+  hostName: string;
+  createdAt: number;
+}
+
+const LOCAL_ROOMS_STORAGE_KEY = 'maupintar_local_rooms_v1';
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateLocalRoomCode(): string {
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+function readLocalRoomsRegistry(): Record<string, LocalRoomRecord> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(LOCAL_ROOMS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, LocalRoomRecord>;
+    const now = Date.now();
+    const cleaned: Record<string, LocalRoomRecord> = {};
+    for (const [k, rec] of Object.entries(parsed)) {
+      // Simpan room lokal aktif maksimal 12 jam
+      if (rec && now - (rec.createdAt || 0) < 12 * 60 * 60 * 1000) {
+        cleaned[k] = rec;
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalRoomRecord(record: LocalRoomRecord): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const registry = readLocalRoomsRegistry();
+    registry[record.roomCode] = record;
+    window.localStorage.setItem(LOCAL_ROOMS_STORAGE_KEY, JSON.stringify(registry));
+  } catch {
+    // Abaikan jika browser dalam mode privat yang membatasi storage
+  }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('maupintar_local_rooms');
+      bc.postMessage({ type: 'room_created', record });
+      bc.close();
+    }
+  } catch {
+    // Abaikan pada browser lama tanpa BroadcastChannel
+  }
+}
+
 export function getApiBaseUrl(): string {
-  const envUrl = import.meta.env.VITE_SERVER_URL;
+  const envUrl = import.meta?.env?.VITE_SERVER_URL;
   if (envUrl && typeof envUrl === 'string' && envUrl.trim() !== '') {
     return envUrl
       .replace(/^ws:\/\//i, 'http://')
@@ -64,6 +123,11 @@ export function getApiBaseUrl(): string {
 export class NetworkManager {
   private client: Client;
   private room: Room<any> | null = null;
+  private localSimulator: LocalArenaSimulator | null = null;
+  private usingLocalFallback = false;
+  private backendAvailableCache: { ok: boolean; checkedAt: number } | null = null;
+  private memoryLocalRooms: Map<string, LocalRoomRecord> = new Map();
+
   private reconnectionToken = '';
   private status: NetworkStatus = 'disconnected';
   private ping = 22;
@@ -79,6 +143,7 @@ export class NetworkManager {
   // Input buffer for 60fps local movement & smart throttled networking
   private localInput = { moveX: 0, moveZ: 0, aimAngle: 0 };
   private lastNetworkInputSentAt = 0;
+  private lastSentAimAngle = 0;
   private lastSentMoving = false;
   private pendingAttack = false;
   private pendingLocalAttackRevealUntil = 0;
@@ -106,10 +171,24 @@ export class NetworkManager {
   constructor() {
     const serverUrl = this.determineServerUrl();
     this.client = new Client(serverUrl);
+
+    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel('maupintar_local_rooms');
+        bc.onmessage = (ev) => {
+          if (ev?.data?.type === 'room_created' && ev.data.record) {
+            const rec = ev.data.record as LocalRoomRecord;
+            this.memoryLocalRooms.set(rec.roomCode, rec);
+          }
+        };
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private determineServerUrl(): string {
-    const envUrl = import.meta.env.VITE_SERVER_URL;
+    const envUrl = import.meta?.env?.VITE_SERVER_URL;
     if (envUrl && typeof envUrl === 'string' && envUrl.trim() !== '') {
       return envUrl;
     }
@@ -118,6 +197,73 @@ export class NetworkManager {
       return `${proto}//${window.location.host}`;
     }
     return 'ws://localhost:3000';
+  }
+
+  /**
+   * Mendeteksi apakah backend Node/Colyseus aktif (mis. local/Cloud Run) atau hosting statis (mis. Vercel).
+   * Memeriksa content-type JSON karena Vercel SPA rewrite membalas HTML 200/404 untuk route tak dikenal.
+   */
+  public async checkBackendAvailable(forceRefresh = false): Promise<boolean> {
+    if (
+      !forceRefresh &&
+      this.backendAvailableCache &&
+      Date.now() - this.backendAvailableCache.checkedAt < 45_000
+    ) {
+      return this.backendAvailableCache.ok;
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 2200) : null;
+
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/health`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller?.signal,
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) {
+        this.backendAvailableCache = { ok: false, checkedAt: Date.now() };
+        return false;
+      }
+      const data = await res.json();
+      const ok = data?.status === 'ok';
+      this.backendAvailableCache = { ok, checkedAt: Date.now() };
+      return ok;
+    } catch {
+      this.backendAvailableCache = { ok: false, checkedAt: Date.now() };
+      return false;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  public isUsingLocalFallback(): boolean {
+    return this.usingLocalFallback;
+  }
+
+  public applyLocalLifeRefill(newLives: number): void {
+    if (this.localSimulator) {
+      this.localSimulator.refillLocalLife(newLives);
+      return;
+    }
+    const local = this.players.get(this.localPlayerId);
+    if (local) {
+      local.lives = Math.min(GAME_CONSTANTS.MAX_LIVES, Math.max(0, newLives));
+      this.notifyHudImmediate();
+    }
+  }
+
+  public applyLocalWeaponChange(newWeapon: WeaponType): void {
+    if (this.localSimulator) {
+      this.localSimulator.changeLocalWeapon(newWeapon);
+      return;
+    }
+    const local = this.players.get(this.localPlayerId);
+    if (local) {
+      local.selectedWeapon = newWeapon;
+      this.notifyHudImmediate();
+    }
   }
 
   public getStatus(): NetworkStatus {
@@ -185,48 +331,238 @@ export class NetworkManager {
     }
   }
 
+  private createLocalPrivateRoomRecord(hostName: string, requestedCode?: string): LocalRoomRecord {
+    const roomCode = (requestedCode || generateLocalRoomCode()).toUpperCase();
+    const record: LocalRoomRecord = {
+      roomCode,
+      roomId: `local_${roomCode}`,
+      hostName: hostName || 'Host',
+      createdAt: Date.now(),
+    };
+    this.memoryLocalRooms.set(roomCode, record);
+    saveLocalRoomRecord(record);
+    return record;
+  }
+
   public async createPrivateRoom(hostName: string): Promise<{
     ok: boolean;
     roomCode?: string;
     roomId?: string;
     hostName?: string;
+    isLocalMode?: boolean;
     error?: string;
   }> {
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/api/rooms/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hostName }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { ok: false, error: data.error || 'Gagal membuat kode room.' };
+    const backendLive = await this.checkBackendAvailable();
+
+    if (backendLive) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/api/rooms/create`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hostName }),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          if (res.ok && data.roomCode && data.roomId) {
+            return {
+              ok: true,
+              roomCode: data.roomCode,
+              roomId: data.roomId,
+              hostName: data.hostName,
+              isLocalMode: false,
+            };
+          }
+          if (res.status >= 400 && res.status < 500 && data?.error) {
+            return { ok: false, error: data.error };
+          }
+        }
+      } catch (err) {
+        console.warn('[NetworkManager] Server room tidak merespons, beralih ke room mandiri:', err);
       }
-      return {
-        ok: true,
-        roomCode: data.roomCode,
-        roomId: data.roomId,
-        hostName: data.hostName,
-      };
-    } catch (err) {
-      console.error('[NetworkManager] Gagal membuat room privat:', err);
-      return { ok: false, error: 'Tidak bisa terhubung ke server.' };
     }
+
+    // Fallback mulus untuk Vercel / Static Hosting agar tombol Buat Room selalu berhasil!
+    const localRec = this.createLocalPrivateRoomRecord(hostName);
+    return {
+      ok: true,
+      roomCode: localRec.roomCode,
+      roomId: localRec.roomId,
+      hostName: localRec.hostName,
+      isLocalMode: true,
+    };
   }
 
   public async lookupRoomByCode(code: string): Promise<RoomLookupResult> {
-    try {
-      const cleaned = code.trim().toUpperCase();
-      const res = await fetch(`${getApiBaseUrl()}/api/rooms/${encodeURIComponent(cleaned)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        return { exists: false, error: data.error || 'Kode room tidak valid.' };
-      }
-      return data as RoomLookupResult;
-    } catch (err) {
-      console.error('[NetworkManager] Gagal memeriksa kode room:', err);
-      return { exists: false, error: 'Tidak bisa menghubungi server untuk cek kode.' };
+    const cleaned = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleaned.length < 4 || cleaned.length > 8) {
+      return { exists: false, error: 'Masukkan 4–8 karakter kode room huruf/angka.' };
     }
+
+    const backendLive = await this.checkBackendAvailable();
+
+    if (backendLive) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/api/rooms/${encodeURIComponent(cleaned)}`);
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            return { exists: false, error: data.error || 'Kode room tidak ditemukan.' };
+          }
+          return data as RoomLookupResult;
+        }
+      } catch (err) {
+        console.warn('[NetworkManager] Lookup server gagal, memeriksa mode lokal:', err);
+      }
+    }
+
+    // Fallback Vercel / Offline: cek registrasi room lokal atau validasi format kode undangan
+    const memRec = this.memoryLocalRooms.get(cleaned);
+    const storageRec = readLocalRoomsRegistry()[cleaned];
+    const matched = memRec || storageRec;
+
+    if (matched) {
+      return {
+        exists: true,
+        roomId: matched.roomId,
+        roomCode: matched.roomCode,
+        hostName: matched.hostName,
+        playerCount: 1,
+        maxPlayers: 40,
+        isLocalMode: true,
+      };
+    }
+
+    const createdLocal = this.createLocalPrivateRoomRecord(`Host ${cleaned}`, cleaned);
+    return {
+      exists: true,
+      roomId: createdLocal.roomId,
+      roomCode: createdLocal.roomCode,
+      hostName: createdLocal.hostName,
+      playerCount: 1,
+      maxPlayers: 40,
+      isLocalMode: true,
+    };
+  }
+
+  private pushBombExplosion(x: number, z: number, radius: number) {
+    soundManager.playBombExplode();
+    const fx: ExplosionEffectEvent = {
+      id: 'exp_' + Math.random().toString(36).slice(2),
+      x,
+      z,
+      radius: radius || 4.5,
+      color: '#f97316',
+      createdAt: Date.now(),
+    };
+    this.explosions.push(fx);
+    setTimeout(() => {
+      this.explosions = this.explosions.filter((e) => e.id !== fx.id);
+    }, 650);
+  }
+
+  private pushRockBounce(x: number, z: number) {
+    soundManager.playRockBounce();
+    const fx: ExplosionEffectEvent = {
+      id: 'bnc_' + Math.random().toString(36).slice(2),
+      x,
+      z,
+      radius: 1.8,
+      color: '#e2e8f0',
+      createdAt: Date.now(),
+    };
+    this.explosions.push(fx);
+    setTimeout(() => {
+      this.explosions = this.explosions.filter((e) => e.id !== fx.id);
+    }, 400);
+  }
+
+  private pushFloatingDamage(data: {
+    targetId: string;
+    damage: number;
+    x: number;
+    y?: number;
+    z: number;
+    weaponType: string;
+  }) {
+    soundManager.playHit();
+    const dmg: FloatingDamageNumber = {
+      id: 'dmg_' + Math.random(),
+      targetId: data.targetId,
+      damage: data.damage,
+      x: data.x,
+      y: data.y || 1.8,
+      z: data.z,
+      weaponType: data.weaponType,
+      createdAt: Date.now(),
+    };
+    this.floatingDamages.push(dmg);
+    setTimeout(() => {
+      this.floatingDamages = this.floatingDamages.filter((d) => d.id !== dmg.id);
+      this.notifyHudThrottled();
+    }, 1400);
+    this.notifyHudImmediate();
+  }
+
+  private startLocalArenaFallback(joinOptions: JoinArenaOptions): boolean {
+    this.stopPingLoop();
+    this.stopNetworkInputLoop();
+    if (this.localSimulator) {
+      this.localSimulator.stop();
+      this.localSimulator = null;
+    }
+
+    this.usingLocalFallback = true;
+    const derivedCode =
+      joinOptions.roomId && joinOptions.roomId.startsWith('local_')
+        ? joinOptions.roomId.replace(/^local_/, '').toUpperCase()
+        : 'PUBLIK';
+    this.roomCode = derivedCode || 'PUBLIK';
+    this.ping = 14;
+    this.isWeakConnection = false;
+
+    this.localSimulator = new LocalArenaSimulator(
+      this.players,
+      this.projectiles,
+      this.firePuddles,
+      {
+        onBombExplode: (d) => this.pushBombExplosion(d.x, d.z, d.radius),
+        onRockBounce: (d) => this.pushRockBounce(d.x, d.z),
+        onStatusEffect: (d) => {
+          if (d.type === 'frozen') soundManager.playIceFreeze();
+        },
+        onFloatingDamage: (d) => this.pushFloatingDamage(d),
+        onPlayerKnockout: (d) => {
+          soundManager.playKnockoutStars();
+          this.recentKnockout = { ...d, timestamp: Date.now() };
+          this.notifyHudImmediate();
+        },
+        onLivesDepleted: () => {
+          if (this.onLivesDepletedCallback) {
+            this.onLivesDepletedCallback();
+          }
+        },
+        onSync: () => {
+          this.ping = 12 + Math.floor(Math.random() * 6);
+          this.notifyHudThrottled();
+        },
+      }
+    );
+
+    this.localSimulator.start({
+      deviceId: joinOptions.deviceId,
+      name: joinOptions.name,
+      characterId: joinOptions.characterId,
+      colorVariant: joinOptions.colorVariant,
+      selectedWeapon: joinOptions.selectedWeapon,
+      roomCode: this.roomCode,
+    });
+
+    this.localPlayerId = this.localSimulator.localPlayerId;
+    this.setStatus('connected');
+    this.notifyHudImmediate();
+    return true;
   }
 
   public async joinArena(joinOptions: JoinArenaOptions): Promise<boolean> {
@@ -243,6 +579,12 @@ export class NetworkManager {
         clearTimeout(this.reconnectTimeout);
         this.reconnectTimeout = null;
       }
+      if (this.localSimulator) {
+        this.localSimulator.stop();
+        this.localSimulator = null;
+      }
+      this.usingLocalFallback = false;
+
       if (this.room) {
         try {
           this.room.send('graceful_leave');
@@ -256,13 +598,25 @@ export class NetworkManager {
       this.setStatus('connecting');
 
       const { roomId, ...playerOptions } = joinOptions;
-      if (roomId && roomId.trim() !== '') {
-        this.room = await this.client.joinById(roomId.trim(), playerOptions);
-      } else {
-        this.room = await this.client.joinOrCreate('arena', {
-          ...playerOptions,
-          isPrivate: false,
-        });
+      const isExplicitLocalRoom = Boolean(roomId && roomId.startsWith('local_'));
+      const backendLive = isExplicitLocalRoom ? false : await this.checkBackendAvailable();
+
+      if (isExplicitLocalRoom || !backendLive) {
+        return this.startLocalArenaFallback(joinOptions);
+      }
+
+      try {
+        if (roomId && roomId.trim() !== '') {
+          this.room = await this.client.joinById(roomId.trim(), playerOptions);
+        } else {
+          this.room = await this.client.joinOrCreate('arena', {
+            ...playerOptions,
+            isPrivate: false,
+          });
+        }
+      } catch (wsErr: any) {
+        console.warn('[NetworkManager] Koneksi WebSocket gagal, memakai Mode Arena Mandiri:', wsErr);
+        return this.startLocalArenaFallback(joinOptions);
       }
 
       this.localPlayerId = this.room.sessionId;
@@ -312,7 +666,6 @@ export class NetworkManager {
                 existing.x = p.x;
                 existing.z = p.z;
               } else if (serverCaughtUp && dist > 0.35) {
-                // Koreksi sangat halus (tidak membuat patah-patah)
                 existing.x += dx * 0.18;
                 existing.z += dz * 0.18;
               }
@@ -452,35 +805,11 @@ export class NetworkManager {
     });
 
     this.room.onMessage('bomb_explode', (data: { x: number; z: number; radius: number }) => {
-      soundManager.playBombExplode();
-      const fx: ExplosionEffectEvent = {
-        id: 'exp_' + Math.random().toString(36).slice(2),
-        x: data.x,
-        z: data.z,
-        radius: data.radius || 4.5,
-        color: '#f97316',
-        createdAt: Date.now(),
-      };
-      this.explosions.push(fx);
-      setTimeout(() => {
-        this.explosions = this.explosions.filter((e) => e.id !== fx.id);
-      }, 650);
+      this.pushBombExplosion(data.x, data.z, data.radius);
     });
 
     this.room.onMessage('rock_bounce', (data: { x: number; z: number }) => {
-      soundManager.playRockBounce();
-      const fx: ExplosionEffectEvent = {
-        id: 'bnc_' + Math.random().toString(36).slice(2),
-        x: data.x,
-        z: data.z,
-        radius: 1.8,
-        color: '#e2e8f0',
-        createdAt: Date.now(),
-      };
-      this.explosions.push(fx);
-      setTimeout(() => {
-        this.explosions = this.explosions.filter((e) => e.id !== fx.id);
-      }, 400);
+      this.pushRockBounce(data.x, data.z);
     });
 
     this.room.onMessage('status_effect', (data: { targetId: string; type: string }) => {
@@ -490,23 +819,7 @@ export class NetworkManager {
     });
 
     this.room.onMessage('floating_damage', (data: any) => {
-      soundManager.playHit();
-      const dmg: FloatingDamageNumber = {
-        id: 'dmg_' + Math.random(),
-        targetId: data.targetId,
-        damage: data.damage,
-        x: data.x,
-        y: data.y || 1.8,
-        z: data.z,
-        weaponType: data.weaponType,
-        createdAt: Date.now(),
-      };
-      this.floatingDamages.push(dmg);
-      setTimeout(() => {
-        this.floatingDamages = this.floatingDamages.filter((d) => d.id !== dmg.id);
-        this.notifyHudThrottled();
-      }, 1400);
-      this.notifyHudImmediate();
+      this.pushFloatingDamage(data);
     });
 
     this.room.onMessage('player_knockout', (data: KnockoutEvent) => {
@@ -521,7 +834,6 @@ export class NetworkManager {
       }
     });
 
-    // Pengukuran ping super stabil: outlier spike rejection + trimmed mean + EMA + slew limiting
     this.room.onMessage('pong', (sentPerfTime: number) => {
       const rawRtt = performance.now() - sentPerfTime;
       if (!Number.isFinite(rawRtt) || rawRtt < 0 || rawRtt > 1800) return;
@@ -534,7 +846,6 @@ export class NetworkManager {
         this.consecutiveHighPings = 0;
       }
 
-      // Tolak lonjakan frame tunggal dari render Three.js / GC saat sinyal normal sebenarnya bagus
       if (this.pingSamples.length >= 4) {
         const sortedPrev = [...this.pingSamples].sort((a, b) => a - b);
         const baseline = sortedPrev[Math.floor(sortedPrev.length / 2)];
@@ -547,7 +858,6 @@ export class NetworkManager {
       if (this.pingSamples.length > 10) this.pingSamples.shift();
 
       const sorted = [...this.pingSamples].sort((a, b) => a - b);
-      // Trimmed mean (buang nilai tertinggi & terendah bila sampel >= 5)
       const trimmed = sorted.length >= 5 ? sorted.slice(1, -1) : sorted;
       const trimmedMean = trimmed.reduce((acc, v) => acc + v, 0) / trimmed.length;
 
@@ -564,7 +874,7 @@ export class NetworkManager {
       console.log(`[NetworkManager] Koneksi terputus (code ${code})`);
       this.stopPingLoop();
       this.stopNetworkInputLoop();
-      if (this.intentionalLeave) return;
+      if (this.intentionalLeave || this.usingLocalFallback) return;
 
       this.setStatus('reconnecting');
       this.attemptReconnect();
@@ -578,7 +888,7 @@ export class NetworkManager {
   private attemptReconnect() {
     if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
     this.reconnectTimeout = setTimeout(async () => {
-      if (this.intentionalLeave) return;
+      if (this.intentionalLeave || this.usingLocalFallback) return;
       try {
         if (this.reconnectionToken) {
           this.room = await this.client.reconnect(this.reconnectionToken);
@@ -607,7 +917,6 @@ export class NetworkManager {
 
   private startPingLoop() {
     this.stopPingLoop();
-    // 2 ping pemanasan agar baseline awal terkunci mulus setelah arena 3D selesai dimuat
     setTimeout(() => {
       if (this.room && this.status === 'connected') {
         this.room.send('ping', performance.now());
@@ -632,10 +941,6 @@ export class NetworkManager {
     }
   }
 
-  /**
-   * Mengirim paket jaringan secara hemat & cerdas (hanya saat bergerak / berhenti / serang)
-   * agar Wi-Fi tetap ringan dan ping tetap stabil.
-   */
   private startNetworkInputLoop() {
     this.stopNetworkInputLoop();
     this.localInputInterval = setInterval(() => {
@@ -644,10 +949,20 @@ export class NetworkManager {
       const { moveX, moveZ, aimAngle } = this.localInput;
       const isMoving = Math.hypot(moveX, moveZ) > 0.05;
       const now = performance.now();
+      let aimDiff = Math.abs(aimAngle - this.lastSentAimAngle);
+      if (aimDiff > Math.PI) aimDiff = Math.PI * 2 - aimDiff;
+      const aimChanged = aimDiff > 0.08 && now - this.lastNetworkInputSentAt > 65;
 
-      if (this.pendingAttack || isMoving || this.lastSentMoving || now - this.lastNetworkInputSentAt > 450) {
+      if (
+        this.pendingAttack ||
+        isMoving ||
+        this.lastSentMoving ||
+        aimChanged ||
+        now - this.lastNetworkInputSentAt > 450
+      ) {
         this.inputSeq++;
         this.lastNetworkInputSentAt = now;
+        this.lastSentAimAngle = aimAngle;
         this.lastSentMoving = isMoving;
         const attack = this.pendingAttack;
         this.pendingAttack = false;
@@ -671,10 +986,6 @@ export class NetworkManager {
     }
   }
 
-  /**
-   * Simulasi fisika lokal 60fps yang dipanggil di dalam Three.js useFrame!
-   * Membuat pergerakan karakter & tabrakan tembok tetap halus mulus meski sinyal sedang lemah/reconnecting.
-   */
   public stepLocalPrediction(dt: number) {
     const local = this.players.get(this.localPlayerId);
     if (!local || local.isDead || local.statusEffect === 'frozen') return;
@@ -710,7 +1021,6 @@ export class NetworkManager {
       local.rotation = aimAngle;
     }
 
-    // Prediksi lokal status semak rumput agar HUD & efek transparan langsung responsif
     const now = Date.now();
     const inGrass =
       !local.isDead &&
@@ -723,9 +1033,15 @@ export class NetworkManager {
     }
   }
 
-  /**
-   * Menerima input pemain (keyboard / joystick / serang) dan meneruskannya ke prediksi lokal & jaringan
-   */
+  public updateLocalAim(aimAngle: number) {
+    if (!Number.isFinite(aimAngle)) return;
+    this.localInput.aimAngle = aimAngle;
+    const local = this.players.get(this.localPlayerId);
+    if (local && !local.isDead && local.statusEffect !== 'frozen') {
+      local.rotation = aimAngle;
+    }
+  }
+
   public sendInput(moveX: number, moveZ: number, aimAngle: number, attack: boolean) {
     const wasMoving = Math.hypot(this.localInput.moveX, this.localInput.moveZ) > 0.05;
     const nowMoving = Math.hypot(moveX, moveZ) > 0.05;
@@ -739,13 +1055,20 @@ export class NetworkManager {
       const local = this.players.get(this.localPlayerId);
       if (local) {
         local.lastAttackAt = Date.now();
+        local.rotation = aimAngle;
       }
     }
 
-    // Kirim instan saat mulai gerak, berhenti, atau melempar senjata!
+    if (this.localSimulator) {
+      this.pendingAttack = false;
+      this.localSimulator.handleLocalInput(moveX, moveZ, aimAngle, attack);
+      return;
+    }
+
     if ((attack || wasMoving !== nowMoving) && this.room && this.status === 'connected') {
       this.inputSeq++;
       this.lastNetworkInputSentAt = performance.now();
+      this.lastSentAimAngle = aimAngle;
       this.lastSentMoving = nowMoving;
       this.pendingAttack = false;
       this.room.send('input', {
@@ -760,6 +1083,10 @@ export class NetworkManager {
   }
 
   public sendEmoji(emoji: string) {
+    if (this.localSimulator) {
+      this.localSimulator.sendEmoji(emoji);
+      return;
+    }
     if (!this.room || this.status !== 'connected') return;
     this.room.send('emoji', { emoji });
   }
@@ -772,6 +1099,12 @@ export class NetworkManager {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
+    if (this.localSimulator) {
+      this.localSimulator.stop();
+      this.localSimulator = null;
+    }
+    this.usingLocalFallback = false;
+
     if (this.room) {
       try {
         this.room.send('graceful_leave');

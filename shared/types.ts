@@ -31,6 +31,7 @@ export interface RoomLookupResult {
   hostName?: string;
   playerCount?: number;
   maxPlayers?: number;
+  isLocalMode?: boolean;
   error?: string;
 }
 

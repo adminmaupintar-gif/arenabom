@@ -27,6 +27,7 @@ import { FullscreenButton } from './FullscreenButton.tsx';
 import { soundManager } from '../../services/audio.ts';
 import { loadLocalSettings, saveLocalSettings } from '../../services/device.ts';
 import { NetworkStatus } from '../../services/network.ts';
+import { copyTextSafe } from '../../utils/clipboard.ts';
 
 interface ArenaHUDProps {
   localPlayer?: PlayerNetState;
@@ -40,7 +41,10 @@ interface ArenaHUDProps {
   onPrevSpectate: () => void;
   onNextSpectate: () => void;
   onMove: (x: number, z: number) => void;
+  onAim: (angle: number) => void;
   onAttack: () => void;
+  onAttackHoldStart?: () => void;
+  onAttackHoldEnd?: () => void;
   onOpenPotion: () => void;
   onOpenWeaponSwap: () => void;
   onSendEmoji: (emoji: string) => void;
@@ -62,7 +66,10 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
   onPrevSpectate,
   onNextSpectate,
   onMove,
+  onAim,
   onAttack,
+  onAttackHoldStart,
+  onAttackHoldEnd,
   onOpenPotion,
   onOpenWeaponSwap,
   onSendEmoji,
@@ -73,22 +80,56 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [settings, setSettings] = useState(loadLocalSettings());
+  const [isCompactScreen, setIsCompactScreen] = useState(
+    () => typeof window !== 'undefined' && (window.innerWidth < 640 || window.innerHeight < 460)
+  );
+
+  useEffect(() => {
+    const onResize = () => {
+      setIsCompactScreen(window.innerWidth < 640 || window.innerHeight < 460);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // State Twin-Stick Tombol SERANG (Tap = lempar cepat, Geser = bidik 360° sambil jalan!)
+  const attackStickRef = React.useRef<HTMLButtonElement>(null);
+  const attackPointerIdRef = React.useRef<number | null>(null);
+  const attackDragActiveRef = React.useRef(false);
+  const [attackDragOffset, setAttackDragOffset] = useState({ x: 0, y: 0 });
+  const [isAimDragging, setIsAimDragging] = useState(false);
 
   useEffect(() => {
     const keys: Record<string, boolean> = {};
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      keys[e.key.toLowerCase()] = true;
-      if (e.code === 'Space') {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (e.code === 'Space' || k === 'j') {
         e.preventDefault();
-        onAttack();
+        if (!e.repeat) {
+          onAttackHoldStart?.();
+          onAttack();
+        }
       }
       updateKeyboardMove();
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      keys[e.key.toLowerCase()] = false;
+      const k = e.key.toLowerCase();
+      keys[k] = false;
+      if (e.code === 'Space' || k === 'j') {
+        onAttackHoldEnd?.();
+      }
       updateKeyboardMove();
+    };
+
+    const handleWindowBlur = () => {
+      Object.keys(keys).forEach((k) => {
+        keys[k] = false;
+      });
+      onMove(0, 0);
+      onAttackHoldEnd?.();
     };
 
     const updateKeyboardMove = () => {
@@ -109,11 +150,13 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [onMove, onAttack]);
+  }, [onMove, onAttack, onAttackHoldStart, onAttackHoldEnd]);
 
   const toggleSound = () => {
     const nextSound = !settings.soundEnabled;
@@ -125,12 +168,10 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
 
   const handleCopyRoomCode = async () => {
     if (!roomCode || roomCode === 'PUBLIK') return;
-    try {
-      await navigator.clipboard.writeText(roomCode);
+    const ok = await copyTextSafe(roomCode);
+    if (ok) {
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      // ignore
     }
   };
 
@@ -141,7 +182,7 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
   const isPrivateRoom = roomCode && roomCode !== 'PUBLIK';
 
   return (
-    <div className="absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-2.5 sm:p-4 select-none overflow-hidden">
+    <div className="absolute inset-0 pointer-events-none z-20 flex flex-col justify-between pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:p-4 select-none overflow-hidden">
       {/* 1. BARIS ATAS: STATUS PEMAIN, KODE ROOM + FULLSCREEN, & MINIMAP */}
       <div className="flex items-start justify-between w-full gap-2">
         {/* Pojok Kiri Atas: Nyawa, Bar HP, Nama */}
@@ -273,7 +314,11 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
             </button>
           </div>
 
-          <Minimap players={players} localPlayerId={localPlayer?.id || ''} />
+          <Minimap
+            players={players}
+            localPlayerId={localPlayer?.id || ''}
+            size={isCompactScreen ? 86 : 118}
+          />
 
           <button
             onClick={() => setShowLeaderboard(!showLeaderboard)}
@@ -366,7 +411,7 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
       ) : (
         <div className="flex items-end justify-between w-full pointer-events-none pb-1">
           <div className="pointer-events-auto">
-            <VirtualJoystick onMove={onMove} size={115} />
+            <VirtualJoystick onMove={onMove} size={isCompactScreen ? 96 : 115} />
           </div>
 
           <div className="pointer-events-auto flex flex-col items-end gap-2.5">
@@ -396,27 +441,95 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
               </button>
             </div>
 
-            <div className="relative">
-              <button
-                onClick={onAttack}
-                disabled={!isAttackReady || (localPlayer?.lives ?? 0) <= 0 || localPlayer?.statusEffect === 'frozen'}
-                className={`w-20 h-20 md:w-24 md:h-24 rounded-full border-4 flex flex-col items-center justify-center shadow-2xl transition-transform active:scale-90 cursor-pointer ${
-                  isAttackReady && (localPlayer?.lives ?? 0) > 0 && localPlayer?.statusEffect !== 'frozen'
-                    ? 'bg-gradient-to-tr from-orange-500 to-amber-400 border-white text-white hover:brightness-110 shadow-orange-500/40'
-                    : 'bg-slate-800 border-slate-600 text-slate-400 cursor-not-allowed opacity-75'
-                }`}
-              >
-                <span className="text-2xl md:text-3xl">{weapon.ikon}</span>
-                <span className="text-[11px] md:text-xs font-black tracking-wider uppercase mt-0.5">
-                  SERANG
-                </span>
-              </button>
+            <div className="relative flex flex-col items-end gap-1.5">
+              <div className="relative">
+                <button
+                  ref={attackStickRef}
+                  disabled={(localPlayer?.lives ?? 0) <= 0 || localPlayer?.statusEffect === 'frozen'}
+                  onPointerDown={(e) => {
+                    if ((localPlayer?.lives ?? 0) <= 0 || localPlayer?.statusEffect === 'frozen') return;
+                    e.stopPropagation();
+                    attackPointerIdRef.current = e.pointerId;
+                    attackDragActiveRef.current = false;
+                    setIsAimDragging(false);
+                    setAttackDragOffset({ x: 0, y: 0 });
+                    e.currentTarget.focus?.();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Abaikan bila pointer capture tidak didukung browser
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    if (attackPointerIdRef.current !== e.pointerId || !attackStickRef.current) return;
+                    e.stopPropagation();
+                    const rect = attackStickRef.current.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const dx = e.clientX - cx;
+                    const dy = e.clientY - cy;
+                    const dist = Math.hypot(dx, dy);
 
-              {!isAttackReady && (
-                <div className="absolute inset-0 rounded-full border-4 border-slate-900 bg-slate-950/60 pointer-events-none flex items-center justify-center text-xs font-mono font-black text-amber-400">
-                  <span>{Math.ceil(attackCooldownRatio * weapon.cooldown * 10) / 10}s</span>
-                </div>
-              )}
+                    if (dist > 10) {
+                      attackDragActiveRef.current = true;
+                      setIsAimDragging(true);
+                      const maxR = 32;
+                      const clamped = Math.min(dist, maxR);
+                      const angle = Math.atan2(dx, dy);
+                      setAttackDragOffset({
+                        x: (dx / dist) * clamped,
+                        y: (dy / dist) * clamped,
+                      });
+                      onAim(angle);
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    if (attackPointerIdRef.current !== e.pointerId) return;
+                    e.stopPropagation();
+                    attackPointerIdRef.current = null;
+                    setIsAimDragging(false);
+                    setAttackDragOffset({ x: 0, y: 0 });
+                    if (isAttackReady && (localPlayer?.lives ?? 0) > 0 && localPlayer?.statusEffect !== 'frozen') {
+                      onAttack();
+                    }
+                    attackDragActiveRef.current = false;
+                  }}
+                  onPointerCancel={(e) => {
+                    if (attackPointerIdRef.current !== e.pointerId) return;
+                    attackPointerIdRef.current = null;
+                    attackDragActiveRef.current = false;
+                    setIsAimDragging(false);
+                    setAttackDragOffset({ x: 0, y: 0 });
+                  }}
+                  className={`w-20 h-20 md:w-24 md:h-24 rounded-full border-4 flex flex-col items-center justify-center shadow-2xl transition-transform touch-none select-none cursor-pointer relative ${
+                    isAttackReady && (localPlayer?.lives ?? 0) > 0 && localPlayer?.statusEffect !== 'frozen'
+                      ? 'bg-gradient-to-tr from-orange-500 to-amber-400 border-white text-white hover:brightness-110 shadow-orange-500/40'
+                      : 'bg-slate-800 border-slate-600 text-slate-400 cursor-not-allowed opacity-75'
+                  } ${isAimDragging ? 'ring-4 ring-yellow-300/80 scale-105' : 'active:scale-90'}`}
+                  title="Ketuk untuk lempar cepat, atau geser untuk membidik sambil berlari!"
+                >
+                  <div
+                    className="flex flex-col items-center justify-center pointer-events-none transition-transform duration-75"
+                    style={{
+                      transform: `translate(${attackDragOffset.x}px, ${attackDragOffset.y}px)`,
+                    }}
+                  >
+                    <span className="text-2xl md:text-3xl">{weapon.ikon}</span>
+                    <span className="text-[11px] md:text-xs font-black tracking-wider uppercase mt-0.5">
+                      {isAimDragging ? 'BIDIK' : 'SERANG'}
+                    </span>
+                  </div>
+                </button>
+
+                {!isAttackReady && (
+                  <div className="absolute inset-0 rounded-full border-4 border-slate-900 bg-slate-950/60 pointer-events-none flex items-center justify-center text-xs font-mono font-black text-amber-400">
+                    <span>{Math.ceil(attackCooldownRatio * weapon.cooldown * 10) / 10}s</span>
+                  </div>
+                )}
+              </div>
+              <span className="hidden sm:inline-block text-[10px] font-bold text-white/85 bg-slate-950/75 px-2 py-0.5 rounded-lg border border-white/15">
+                WASD Gerak • Klik/Spasi/Geser = Bidik &amp; Serang
+              </span>
             </div>
           </div>
         </div>

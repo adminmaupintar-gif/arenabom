@@ -6,16 +6,26 @@ import { soundManager } from '../../services/audio.ts';
 import { FullscreenButton } from './FullscreenButton.tsx';
 
 interface CharacterSelectScreenProps {
+  initialCharacterId?: string;
+  initialColorVariant?: number;
   onBack: () => void;
   onSelect: (characterId: string, colorVariant: number) => void;
 }
 
 export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
+  initialCharacterId,
+  initialColorVariant,
   onBack,
   onSelect,
 }) => {
-  const [selectedChar, setSelectedChar] = useState<CharacterDefinition>(CHARACTERS[0]);
-  const [selectedVariant, setSelectedVariant] = useState<number>(0);
+  const [selectedChar, setSelectedChar] = useState<CharacterDefinition>(
+    () => CHARACTERS.find((c) => c.id === initialCharacterId) || CHARACTERS[0]
+  );
+  const [selectedVariant, setSelectedVariant] = useState<number>(() => {
+    const char = CHARACTERS.find((c) => c.id === initialCharacterId) || CHARACTERS[0];
+    const variant = initialColorVariant ?? 0;
+    return variant >= 0 && variant < char.variants.length ? variant : 0;
+  });
 
   const handlePickCharacter = (char: CharacterDefinition) => {
     setSelectedChar(char);
@@ -58,15 +68,15 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
       </header>
 
       {/* Konten Split: Pratinjau 3D di Kiri, Daftar Karakter di Kanan */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden">
         {/* Kolom Kiri: Pratinjau 3D Interaktif */}
-        <div className="w-full md:w-5/12 h-56 sm:h-64 md:h-full bg-gradient-to-b from-slate-950 via-slate-900 to-indigo-950 relative flex flex-col items-center justify-between p-3 sm:p-4 border-b md:border-b-0 md:border-r border-slate-800 shrink-0">
-          <div className="w-full text-center mt-1 z-10 pointer-events-none">
-            <span className="text-[11px] font-bold text-sky-400 bg-sky-950/80 px-3 py-0.5 rounded-lg border border-sky-800">
+        <div className="w-full sm:w-5/12 h-44 sm:h-full bg-gradient-to-b from-slate-950 via-slate-900 to-indigo-950 relative flex flex-col items-center justify-between p-2.5 sm:p-4 border-b sm:border-b-0 sm:border-r border-slate-800 shrink-0">
+          <div className="w-full text-center mt-0.5 z-10 pointer-events-none">
+            <span className="text-[10px] sm:text-[11px] font-bold text-sky-400 bg-sky-950/80 px-2.5 py-0.5 rounded-lg border border-sky-800">
               {selectedChar.role}
             </span>
-            <h3 className="text-xl sm:text-2xl font-black text-white mt-1">{selectedChar.name}</h3>
-            <p className="text-[11px] sm:text-xs text-slate-300 max-w-xs mx-auto mt-0.5 line-clamp-2">
+            <h3 className="text-lg sm:text-2xl font-black text-white mt-0.5">{selectedChar.name}</h3>
+            <p className="hidden sm:block text-xs text-slate-300 max-w-xs mx-auto mt-0.5 line-clamp-2">
               {selectedChar.description}
             </p>
           </div>
@@ -80,9 +90,9 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
           </div>
 
           {/* Varian Warna Pilihan */}
-          <div className="z-10 bg-slate-900/85 backdrop-blur-md p-2 rounded-2xl border border-slate-700 flex flex-col items-center">
-            <span className="text-[10px] font-bold text-slate-400 mb-1">PILIH VARIAN WARNA:</span>
-            <div className="flex gap-2.5">
+          <div className="z-10 bg-slate-900/85 backdrop-blur-md p-1.5 sm:p-2 rounded-2xl border border-slate-700 flex flex-col items-center">
+            <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 mb-1">PILIH VARIAN WARNA:</span>
+            <div className="flex gap-2">
               {selectedChar.variants.map((v) => (
                 <button
                   key={v.id}
@@ -90,7 +100,7 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
                     setSelectedVariant(v.id);
                     soundManager.playThrow();
                   }}
-                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-7 h-7 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                     selectedVariant === v.id
                       ? 'ring-3 ring-amber-400 scale-110 shadow-lg'
                       : 'opacity-75 hover:opacity-100'
@@ -102,14 +112,14 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
                 </button>
               ))}
             </div>
-            <span className="text-xs font-bold text-amber-300 mt-1">
+            <span className="text-[11px] sm:text-xs font-bold text-amber-300 mt-0.5 sm:mt-1">
               {selectedChar.variants[selectedVariant].name}
             </span>
           </div>
         </div>
 
         {/* Kolom Kanan: Grid 16 Karakter */}
-        <div className="w-full md:w-7/12 flex-1 min-h-0 p-3 md:p-5 overflow-y-auto">
+        <div className="w-full sm:w-7/12 flex-1 min-h-0 p-3 md:p-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 md:gap-3">
             {CHARACTERS.map((char) => {
               const isSelected = char.id === selectedChar.id;

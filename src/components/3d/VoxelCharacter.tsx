@@ -97,6 +97,10 @@ function createNameplateTexture(
 
 export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal, localPlayerId }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const bodyRigRef = useRef<THREE.Group>(null);
+  const lowerBodyRef = useRef<THREE.Group>(null);
+  const upperBodyRef = useRef<THREE.Group>(null);
+  const aimIndicatorRef = useRef<THREE.Group>(null);
   const leftArmRef = useRef<THREE.Group>(null);
   const rightArmRef = useRef<THREE.Group>(null);
   const leftLegRef = useRef<THREE.Group>(null);
@@ -198,38 +202,134 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
       groupRef.current.position.z = THREE.MathUtils.damp(groupRef.current.position.z, live.z, 16, delta);
     }
 
-    const currentRot = groupRef.current.rotation.y;
-    let diff = live.rotation - currentRot;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    groupRef.current.rotation.y += diff * Math.min(1, delta * 18);
-
-    const isMoving = Math.hypot(live.vx, live.vz) > 0.8;
+    const speed = Math.hypot(live.vx, live.vz);
+    const isMoving = speed > 0.8;
     const t = state.clock.getElapsedTime();
-    const walkTime = t * 12;
+    const walkTime = t * 14.5;
 
     const attackAge = live.lastAttackAt ? Date.now() - live.lastAttackAt : 9999;
-    const isThrowing = attackAge < 280;
+    const throwDuration = 340;
+    const isThrowing = attackAge < throwDuration;
+    const throwProgress = isThrowing ? Math.min(1, attackAge / throwDuration) : 0;
+
+    // Sudut hadap bidikan (Upper body & indikator bidik)
+    const aimAngle = live.rotation;
+    const lerpYaw = (current: number, target: number, rate: number) => {
+      let diff = target - current;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      return current + diff * Math.min(1, delta * rate);
+    };
+
+    if (aimIndicatorRef.current) {
+      aimIndicatorRef.current.rotation.y = aimAngle;
+      const pulse = isThrowing ? 1.16 : 1 + Math.sin(t * 5) * 0.03;
+      aimIndicatorRef.current.scale.set(pulse, 1, pulse);
+    }
+
+    // Kaki mengikuti arah gerak lari agar strafing / kiting sambil melempar terlihat lincah alami
+    let strideSign = 1;
+    if (lowerBodyRef.current) {
+      let targetLegYaw = aimAngle;
+      if (isMoving) {
+        const moveAngle = Math.atan2(live.vx, live.vz);
+        const aimX = Math.sin(aimAngle);
+        const aimZ = Math.cos(aimAngle);
+        const moveDotAim = (live.vx * aimX + live.vz * aimZ) / speed;
+        if (moveDotAim < -0.28) {
+          // Mundur sambil tetap membidik lawan di depan -> kaki mundur lincah
+          targetLegYaw = Math.atan2(-live.vx, -live.vz);
+          strideSign = -1;
+        } else {
+          targetLegYaw = moveAngle;
+        }
+      }
+      lowerBodyRef.current.rotation.y = lerpYaw(lowerBodyRef.current.rotation.y, targetLegYaw, 18);
+    }
+
+    // Tubuh atas menghadap arah lemparan + efek puntiran pinggang (torso twist) saat melempar
+    let torsoTwist = 0;
+    let throwPitch = 0;
+    let rightArmThrowX = -0.25;
+    let rightArmThrowZ = 0;
+    let leftArmCounterX = 0;
+
+    if (isThrowing) {
+      if (throwProgress < 0.28) {
+        // Fase 1: Tarik lengan ke belakang (wind-up cepat)
+        const p = throwProgress / 0.28;
+        torsoTwist = -0.36 * p;
+        throwPitch = -0.08 * p;
+        rightArmThrowX = -0.3 - 1.75 * p;
+        rightArmThrowZ = -0.22 * p;
+        leftArmCounterX = 0.55 * p;
+      } else {
+        // Fase 2: Cambuk lemparan ke depan + follow-through atletis
+        const p = (throwProgress - 0.28) / 0.72;
+        const easeOut = 1 - Math.pow(1 - p, 2);
+        torsoTwist = -0.36 + 0.68 * Math.sin(easeOut * Math.PI * 0.85);
+        throwPitch = 0.16 * Math.sin(easeOut * Math.PI);
+        rightArmThrowX = -2.05 + 2.85 * easeOut;
+        rightArmThrowZ = -0.22 * (1 - easeOut);
+        leftArmCounterX = 0.55 - 0.95 * easeOut;
+      }
+    }
+
+    if (upperBodyRef.current) {
+      const targetUpperYaw = aimAngle + torsoTwist;
+      upperBodyRef.current.rotation.y = lerpYaw(upperBodyRef.current.rotation.y, targetUpperYaw, 24);
+      const sprintLean = isMoving && !live.isDead && live.statusEffect !== 'frozen' ? 0.12 : 0;
+      upperBodyRef.current.rotation.x = THREE.MathUtils.damp(
+        upperBodyRef.current.rotation.x,
+        sprintLean + throwPitch,
+        18,
+        delta
+      );
+    }
+
+    if (headGroupRef.current) {
+      // Kepala tetap fokus menatap arah bidikan meski bahu memuntir saat melempar
+      headGroupRef.current.rotation.y = THREE.MathUtils.damp(
+        headGroupRef.current.rotation.y,
+        -torsoTwist * 0.75,
+        20,
+        delta
+      );
+    }
 
     if (isMoving && !live.isDead && live.statusEffect !== 'frozen') {
-      const swing = Math.sin(walkTime) * 0.68;
-      if (leftArmRef.current) leftArmRef.current.rotation.x = -swing;
+      const swing = Math.sin(walkTime * strideSign) * 0.76;
+      if (leftArmRef.current) {
+        leftArmRef.current.rotation.x = isThrowing ? leftArmCounterX : -swing * 0.85;
+      }
       if (rightArmRef.current) {
-        rightArmRef.current.rotation.x = isThrowing ? -1.45 + (attackAge / 280) * 1.4 : swing - 0.25;
+        rightArmRef.current.rotation.x = isThrowing ? rightArmThrowX : swing * 0.75 - 0.25;
+        rightArmRef.current.rotation.z = isThrowing ? rightArmThrowZ : 0;
       }
       if (leftLegRef.current) leftLegRef.current.rotation.x = swing;
       if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
-      groupRef.current.position.y = Math.abs(Math.sin(walkTime)) * 0.14;
-    } else {
-      const idle = Math.sin(t * 2.5) * 0.04;
-      if (leftArmRef.current) leftArmRef.current.rotation.x = idle;
-      if (rightArmRef.current) {
-        rightArmRef.current.rotation.x = isThrowing ? -1.45 + (attackAge / 280) * 1.4 : -idle - 0.2;
+
+      const strideBounce = Math.abs(Math.sin(walkTime)) * 0.17;
+      const throwHop = isThrowing ? Math.sin(throwProgress * Math.PI) * 0.12 : 0;
+      if (bodyRigRef.current) {
+        bodyRigRef.current.position.y = strideBounce + throwHop;
       }
-      if (leftLegRef.current) leftLegRef.current.rotation.x = 0;
-      if (rightLegRef.current) rightLegRef.current.rotation.x = 0;
-      groupRef.current.position.y =
-        charDef.headShape === 'ghost' ? 0.25 + Math.sin(t * 3.5) * 0.14 : idle * 0.4;
+    } else {
+      const idle = Math.sin(t * 2.8) * 0.045;
+      if (leftArmRef.current) {
+        leftArmRef.current.rotation.x = isThrowing ? leftArmCounterX : idle;
+      }
+      if (rightArmRef.current) {
+        rightArmRef.current.rotation.x = isThrowing ? rightArmThrowX : -idle - 0.2;
+        rightArmRef.current.rotation.z = isThrowing ? rightArmThrowZ : 0;
+      }
+      if (leftLegRef.current) leftLegRef.current.rotation.x = THREE.MathUtils.damp(leftLegRef.current.rotation.x, 0, 16, delta);
+      if (rightLegRef.current) rightLegRef.current.rotation.x = THREE.MathUtils.damp(rightLegRef.current.rotation.x, 0, 16, delta);
+      const throwHop = isThrowing ? Math.sin(throwProgress * Math.PI) * 0.1 : 0;
+      if (bodyRigRef.current) {
+        bodyRigRef.current.position.y =
+          (charDef.headShape === 'ghost' ? 0.25 + Math.sin(t * 3.5) * 0.14 : idle * 0.4) + throwHop;
+      }
     }
   });
 
@@ -271,63 +371,86 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
         </mesh>
       )}
 
-      {/* 1. KAKI BERSEPATU (Kiri & Kanan) */}
-      <group ref={leftLegRef} position={[-0.27, 0.8, 0]}>
-        <RoundedBox args={[0.38, 0.62, 0.42]} radius={0.08} smoothness={2} position={[0, -0.31, 0]} material={mats.secondary} castShadow />
-        <RoundedBox args={[0.42, 0.22, 0.48]} radius={0.07} smoothness={2} position={[0, -0.69, 0.03]} material={mats.boot} castShadow />
-      </group>
-      <group ref={rightLegRef} position={[0.27, 0.8, 0]}>
-        <RoundedBox args={[0.38, 0.62, 0.42]} radius={0.08} smoothness={2} position={[0, -0.31, 0]} material={mats.secondary} castShadow />
-        <RoundedBox args={[0.42, 0.22, 0.48]} radius={0.07} smoothness={2} position={[0, -0.69, 0.03]} material={mats.boot} castShadow />
-      </group>
-
-      {/* 2. BADAN ROBLOX ADVENTURE BEVELED + SABUK + BACKPACK/CAPE */}
-      <group position={[0, 1.32, 0]}>
-        <RoundedBox
-          args={[charDef.bodyType === 'round' ? 1.12 : 1.0, 0.98, 0.58]}
-          radius={charDef.bodyType === 'round' ? 0.22 : 0.12}
-          smoothness={3}
-          material={mats.primary}
-          castShadow
-          receiveShadow
-        />
-        {/* Sabuk & Gesper Emas/Aksen */}
-        <mesh position={[0, -0.34, 0]} material={mats.secondary}>
-          <boxGeometry args={[1.04, 0.16, 0.61]} />
-        </mesh>
-        <mesh position={[0, -0.34, 0.31]} material={mats.accent}>
-          <boxGeometry args={[0.22, 0.18, 0.06]} />
-        </mesh>
-        {/* Lambang Dada */}
-        <mesh position={[0, 0.14, 0.29]} material={mats.accent}>
-          <boxGeometry args={[0.32, 0.32, 0.05]} />
-        </mesh>
-        {/* Backpack Petualang / Jubah */}
-        {charDef.bodyType === 'robe' ? (
-          <mesh position={[0, -0.1, -0.34]} material={mats.accent} castShadow>
-            <boxGeometry args={[0.92, 1.2, 0.12]} />
+      {/* INDIKATOR ARAH BIDIKAN LOKAL (Memudahkan serang sambil bergerak lincah) */}
+      {isLocal && player.id !== 'preview' && (
+        <group ref={aimIndicatorRef} position={[0, 0.08, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[1.38, 1.52, 28]} />
+            <meshBasicMaterial color="#fbbf24" transparent opacity={0.68} />
           </mesh>
-        ) : (
-          <RoundedBox args={[0.68, 0.72, 0.26]} radius={0.08} smoothness={2} position={[0, 0.05, -0.38]} material={mats.accent} castShadow />
-        )}
-      </group>
-
-      {/* 3. LENGAN BERSENDI + TANGAN + SENJATA 3D DI TANGAN KANAN */}
-      <group ref={leftArmRef} position={[-0.7, 1.68, 0]}>
-        <RoundedBox args={[0.36, 0.56, 0.38]} radius={0.08} smoothness={2} position={[0, -0.26, 0]} material={mats.primary} castShadow />
-        <RoundedBox args={[0.32, 0.28, 0.34]} radius={0.08} smoothness={2} position={[0, -0.62, 0]} material={mats.skin} castShadow />
-      </group>
-      <group ref={rightArmRef} position={[0.7, 1.68, 0]}>
-        <RoundedBox args={[0.36, 0.56, 0.38]} radius={0.08} smoothness={2} position={[0, -0.26, 0]} material={mats.primary} castShadow />
-        <RoundedBox args={[0.32, 0.28, 0.34]} radius={0.08} smoothness={2} position={[0, -0.62, 0]} material={mats.skin} castShadow />
-        {/* Senjata 3D aktif digenggam di tangan kanan */}
-        <group position={[0.05, -0.7, 0.35]} scale={0.62}>
-          <WeaponMesh3D weaponType={player.selectedWeapon} />
+          <mesh position={[0, 0.02, 1.95]} rotation={[Math.PI / 2, 0, 0]}>
+            <coneGeometry args={[0.32, 0.65, 3]} />
+            <meshBasicMaterial color="#f97316" transparent opacity={0.92} />
+          </mesh>
+          <mesh position={[0, 0.01, 3.0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.14, 1.65]} />
+            <meshBasicMaterial color="#fde047" transparent opacity={0.55} />
+          </mesh>
         </group>
-      </group>
+      )}
 
-      {/* 4. KEPALA ROBLOX HD + EKSPRESI + AKSESORIS UNIK */}
-      <group ref={headGroupRef} position={[0, 2.26, 0]}>
+      <group ref={bodyRigRef}>
+        {/* 1. KAKI BERSEPATU (Mengikuti arah lari / strafing) */}
+        <group ref={lowerBodyRef}>
+          <group ref={leftLegRef} position={[-0.27, 0.8, 0]}>
+            <RoundedBox args={[0.38, 0.62, 0.42]} radius={0.08} smoothness={2} position={[0, -0.31, 0]} material={mats.secondary} castShadow />
+            <RoundedBox args={[0.42, 0.22, 0.48]} radius={0.07} smoothness={2} position={[0, -0.69, 0.03]} material={mats.boot} castShadow />
+          </group>
+          <group ref={rightLegRef} position={[0.27, 0.8, 0]}>
+            <RoundedBox args={[0.38, 0.62, 0.42]} radius={0.08} smoothness={2} position={[0, -0.31, 0]} material={mats.secondary} castShadow />
+            <RoundedBox args={[0.42, 0.22, 0.48]} radius={0.07} smoothness={2} position={[0, -0.69, 0.03]} material={mats.boot} castShadow />
+          </group>
+        </group>
+
+        {/* TUBUH ATAS INDEPENDEN (Torso + Lengan + Kepala menghadap arah bidik & memuntir saat melempar) */}
+        <group ref={upperBodyRef}>
+          {/* 2. BADAN ROBLOX ADVENTURE BEVELED + SABUK + BACKPACK/CAPE */}
+          <group position={[0, 1.32, 0]}>
+            <RoundedBox
+              args={[charDef.bodyType === 'round' ? 1.12 : 1.0, 0.98, 0.58]}
+              radius={charDef.bodyType === 'round' ? 0.22 : 0.12}
+              smoothness={3}
+              material={mats.primary}
+              castShadow
+              receiveShadow
+            />
+            {/* Sabuk & Gesper Emas/Aksen */}
+            <mesh position={[0, -0.34, 0]} material={mats.secondary}>
+              <boxGeometry args={[1.04, 0.16, 0.61]} />
+            </mesh>
+            <mesh position={[0, -0.34, 0.31]} material={mats.accent}>
+              <boxGeometry args={[0.22, 0.18, 0.06]} />
+            </mesh>
+            {/* Lambang Dada */}
+            <mesh position={[0, 0.14, 0.29]} material={mats.accent}>
+              <boxGeometry args={[0.32, 0.32, 0.05]} />
+            </mesh>
+            {/* Backpack Petualang / Jubah */}
+            {charDef.bodyType === 'robe' ? (
+              <mesh position={[0, -0.1, -0.34]} material={mats.accent} castShadow>
+                <boxGeometry args={[0.92, 1.2, 0.12]} />
+              </mesh>
+            ) : (
+              <RoundedBox args={[0.68, 0.72, 0.26]} radius={0.08} smoothness={2} position={[0, 0.05, -0.38]} material={mats.accent} castShadow />
+            )}
+          </group>
+
+          {/* 3. LENGAN BERSENDI + TANGAN + SENJATA 3D DI TANGAN KANAN */}
+          <group ref={leftArmRef} position={[-0.7, 1.68, 0]}>
+            <RoundedBox args={[0.36, 0.56, 0.38]} radius={0.08} smoothness={2} position={[0, -0.26, 0]} material={mats.primary} castShadow />
+            <RoundedBox args={[0.32, 0.28, 0.34]} radius={0.08} smoothness={2} position={[0, -0.62, 0]} material={mats.skin} castShadow />
+          </group>
+          <group ref={rightArmRef} position={[0.7, 1.68, 0]}>
+            <RoundedBox args={[0.36, 0.56, 0.38]} radius={0.08} smoothness={2} position={[0, -0.26, 0]} material={mats.primary} castShadow />
+            <RoundedBox args={[0.32, 0.28, 0.34]} radius={0.08} smoothness={2} position={[0, -0.62, 0]} material={mats.skin} castShadow />
+            {/* Senjata 3D aktif digenggam di tangan kanan */}
+            <group position={[0.05, -0.7, 0.35]} scale={0.62}>
+              <WeaponMesh3D weaponType={player.selectedWeapon} />
+            </group>
+          </group>
+
+          {/* 4. KEPALA ROBLOX HD + EKSPRESI + AKSESORIS UNIK */}
+          <group ref={headGroupRef} position={[0, 2.26, 0]}>
         {/* Leher */}
         <mesh position={[0, -0.44, 0]} material={mats.skin}>
           <cylinderGeometry args={[0.2, 0.22, 0.18, 10]} />
@@ -491,6 +614,8 @@ export const VoxelCharacter: React.FC<VoxelCharacterProps> = ({ player, isLocal,
             </mesh>
           </group>
         )}
+          </group>
+        </group>
       </group>
 
       {/* 5. PERISAI KEBAL RESPAWN */}

@@ -9,6 +9,7 @@ import { FullscreenButton } from './FullscreenButton.tsx';
 import { networkManager, ExplosionEffectEvent, NetworkStatus } from '../../services/network.ts';
 import { soundManager } from '../../services/audio.ts';
 import { DEVICE_ID } from '../../services/device.ts';
+import { useFirebase } from '../../contexts/FirebaseContext.tsx';
 import {
   PlayerNetState,
   ProjectileNetState,
@@ -76,11 +77,66 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
   const hasChosenSpectateRef = useRef(false);
   hasChosenSpectateRef.current = hasChosenSpectate;
 
-  // Movement & Aiming inputs
+  // Movement & Aiming inputs (independen agar bisa menyerang sambil lincah bergerak/menghindar)
   const currentMove = useRef({ x: 0, z: 0 });
   const currentAimAngle = useRef(0);
+  const lastManualAimAt = useRef(0);
+  const attackHeldRef = useRef(false);
   const lastAttackTime = useRef(0);
   const [attackCooldownRatio, setAttackCooldownRatio] = useState(0);
+
+  const { user, recordProgress } = useFirebase();
+  const activeWeaponRef = useRef<WeaponType>(selectedWeapon);
+  const weaponDirtyRef = useRef(false);
+  const lastSeenKillsRef = useRef(0);
+  const matchCountedRef = useRef(false);
+  const pendingDeltaRef = useRef({
+    killsAdded: 0,
+    correctAnswersAdded: 0,
+    quizzesAdded: 0,
+    matchesAdded: 0,
+  });
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushCloudProgress = useCallback(() => {
+    if (!user || !user.emailVerified) return;
+    const d = pendingDeltaRef.current;
+    if (
+      !weaponDirtyRef.current &&
+      d.killsAdded === 0 &&
+      d.correctAnswersAdded === 0 &&
+      d.quizzesAdded === 0 &&
+      d.matchesAdded === 0
+    ) {
+      return;
+    }
+    weaponDirtyRef.current = false;
+    const payload = { ...d };
+    pendingDeltaRef.current = {
+      killsAdded: 0,
+      correctAnswersAdded: 0,
+      quizzesAdded: 0,
+      matchesAdded: 0,
+    };
+    void recordProgress(
+      {
+        nickname,
+        characterId,
+        colorVariant,
+        selectedWeapon: activeWeaponRef.current,
+      },
+      payload
+    );
+  }, [user, recordProgress, nickname, characterId, colorVariant]);
+
+  const scheduleCloudFlush = useCallback(() => {
+    if (!user || !user.emailVerified) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      flushCloudProgress();
+    }, 1800);
+  }, [user, flushCloudProgress]);
 
   useEffect(() => {
     let mounted = true;
@@ -108,6 +164,12 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         if (success) {
           setLocalPlayerId(networkManager.getLocalPlayerId());
           setActiveRoomCode(networkManager.getRoomCode() || roomCode || 'PUBLIK');
+          lastSeenKillsRef.current = 0;
+          if (!matchCountedRef.current && user && user.emailVerified) {
+            matchCountedRef.current = true;
+            pendingDeltaRef.current.matchesAdded += 1;
+            scheduleCloudFlush();
+          }
         } else {
           setConnectError(
             networkManager.lastError || 'Gagal masuk ke ruang arena. Pastikan kode room masih aktif!'
@@ -127,6 +189,12 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
 
       const local = networkManager.getLocalPlayer();
       if (local) {
+        if (local.kills > lastSeenKillsRef.current) {
+          const gained = local.kills - lastSeenKillsRef.current;
+          lastSeenKillsRef.current = local.kills;
+          pendingDeltaRef.current.killsAdded += gained;
+          scheduleCloudFlush();
+        }
         if (local.lives > 0) {
           if (hasChosenSpectateRef.current) setHasChosenSpectate(false);
           setShowDefeatedModal(false);
@@ -144,20 +212,83 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
 
     return () => {
       mounted = false;
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      flushCloudProgress();
       unsubStatus();
       unsubState();
       networkManager.leave();
     };
   }, [nickname, characterId, colorVariant, selectedWeapon, roomMode, roomId, roomCode, retryToken]);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
+  const handleJoystickMove = useCallback((x: number, z: number) => {
+    currentMove.current = { x, z };
+    // Hanya ikuti arah gerak jika tidak ada bidikan manual (mouse/stick kanan) dalam 1.4 detik terakhir
+    const manualAimActive = performance.now() - lastManualAimAt.current < 1400;
+    if (!manualAimActive && Math.hypot(x, z) > 0.1) {
+      const fallbackAim = Math.atan2(x, z);
+      currentAimAngle.current = fallbackAim;
+      networkManager.updateLocalAim(fallbackAim);
+    }
+  }, []);
+
+  const handleManualAim = useCallback((angle: number) => {
+    if (!Number.isFinite(angle)) return;
+    currentAimAngle.current = angle;
+    lastManualAimAt.current = performance.now();
+    networkManager.updateLocalAim(angle);
+  }, []);
+
+  const handleAttack = useCallback((): boolean => {
+    const local = networkManager.getLocalPlayer();
+    if (!local || local.isDead || local.lives <= 0 || local.statusEffect === 'frozen') return false;
+
+    const currentWep = WEAPONS[local.selectedWeapon as WeaponType] || WEAPONS.bom;
+    const now = Date.now();
+    if (now - lastAttackTime.current >= currentWep.cooldown * 1000) {
+      lastAttackTime.current = now;
+
+      // Jika mengetuk SERANG tanpa membidik manual, kunci otomatis lawan terlihat terdekat dalam jangkauan!
+      let fireAngle = currentAimAngle.current;
+      const manualAimFresh = performance.now() - lastManualAimAt.current < 1400;
+      if (!manualAimFresh) {
+        let nearestDist = (currentWep.jarakMaksimal || 24) * 1.15;
+        for (const p of networkManager.players.values()) {
+          if (p.id === local.id || p.isDead || p.isShielded) continue;
+          const d = Math.hypot(p.x - local.x, p.z - local.z);
+          if (p.isHiddenInGrass && d > 8) continue;
+          if (d < nearestDist) {
+            nearestDist = d;
+            fireAngle = Math.atan2(p.x - local.x, p.z - local.z);
+          }
+        }
+        currentAimAngle.current = fireAngle;
+      }
+
       networkManager.sendInput(
         currentMove.current.x,
         currentMove.current.z,
-        currentAimAngle.current,
-        false
+        fireAngle,
+        true
       );
+      return true;
+    }
+    return false;
+  }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const fired = attackHeldRef.current ? handleAttack() : false;
+      if (!fired) {
+        networkManager.sendInput(
+          currentMove.current.x,
+          currentMove.current.z,
+          currentAimAngle.current,
+          false
+        );
+      }
 
       const local = networkManager.getLocalPlayer();
       const currentWep = local ? WEAPONS[local.selectedWeapon as WeaponType] || WEAPONS.bom : WEAPONS.bom;
@@ -171,34 +302,15 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
     }, 45);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [handleAttack]);
 
-  const handleJoystickMove = useCallback((x: number, z: number) => {
-    currentMove.current = { x, z };
-    if (Math.hypot(x, z) > 0.1) {
-      currentAimAngle.current = Math.atan2(x, z);
-    }
-  }, []);
+  const handleAttackHoldStart = useCallback(() => {
+    attackHeldRef.current = true;
+    handleAttack();
+  }, [handleAttack]);
 
-  const handlePointerAim = useCallback((angle: number) => {
-    currentAimAngle.current = angle;
-  }, []);
-
-  const handleAttack = useCallback(() => {
-    const local = networkManager.getLocalPlayer();
-    if (!local || local.isDead || local.lives <= 0 || local.statusEffect === 'frozen') return;
-
-    const currentWep = WEAPONS[local.selectedWeapon as WeaponType] || WEAPONS.bom;
-    const now = Date.now();
-    if (now - lastAttackTime.current >= currentWep.cooldown * 1000) {
-      lastAttackTime.current = now;
-      networkManager.sendInput(
-        currentMove.current.x,
-        currentMove.current.z,
-        currentAimAngle.current,
-        true
-      );
-    }
+  const handleAttackHoldEnd = useCallback(() => {
+    attackHeldRef.current = false;
   }, []);
 
   const handleSendEmoji = useCallback((emoji: string) => {
@@ -290,7 +402,9 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         explosions={explosions}
         localPlayerId={localPlayerId}
         spectateTargetId={isSpectating ? spectatePlayer?.id : undefined}
-        onPointerAim={handlePointerAim}
+        onPointerAim={handleManualAim}
+        onCanvasAttackStart={handleAttackHoldStart}
+        onCanvasAttackEnd={handleAttackHoldEnd}
       />
 
       <ArenaHUD
@@ -305,7 +419,10 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         onPrevSpectate={handlePrevSpectate}
         onNextSpectate={handleNextSpectate}
         onMove={handleJoystickMove}
+        onAim={handleManualAim}
         onAttack={handleAttack}
+        onAttackHoldStart={handleAttackHoldStart}
+        onAttackHoldEnd={handleAttackHoldEnd}
         onOpenPotion={() => setShowPotionModal(true)}
         onOpenWeaponSwap={() => setShowSwapModal(true)}
         onSendEmoji={handleSendEmoji}
@@ -348,6 +465,11 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
             setShowDefeatedModal(false);
           }
         }}
+        onQuizAnswered={(correct) => {
+          pendingDeltaRef.current.quizzesAdded += 1;
+          if (correct) pendingDeltaRef.current.correctAnswersAdded += 1;
+          scheduleCloudFlush();
+        }}
       />
 
       <WeaponSwapModal
@@ -355,9 +477,17 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         onClose={() => setShowSwapModal(false)}
         currentWeapon={(localPlayer?.selectedWeapon as WeaponType) || 'bom'}
         onWeaponChanged={(newWeapon) => {
+          activeWeaponRef.current = newWeapon;
+          weaponDirtyRef.current = true;
           if (localPlayer) {
             localPlayer.selectedWeapon = newWeapon;
           }
+          scheduleCloudFlush();
+        }}
+        onQuizAnswered={(correct) => {
+          pendingDeltaRef.current.quizzesAdded += 1;
+          if (correct) pendingDeltaRef.current.correctAnswersAdded += 1;
+          scheduleCloudFlush();
         }}
       />
 

@@ -23,27 +23,52 @@ class SoundManager {
     this.musicEnabled = settings.musicEnabled;
     this.soundVolume = settings.soundVolume;
     this.musicVolume = settings.musicVolume;
+    this.registerMobileUnlock();
+  }
+
+  private registerMobileUnlock() {
+    if (typeof window === 'undefined') return;
+    const unlock = () => {
+      try {
+        this.initCtx();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch {
+        // Abaikan pada browser yang memblokir AudioContext
+      }
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('touchstart', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
   }
 
   private initCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-        this.soundGain = this.ctx.createGain();
-        this.soundGain.gain.value = this.soundEnabled ? this.soundVolume : 0;
-        this.soundGain.connect(this.ctx.destination);
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+          this.soundGain = this.ctx.createGain();
+          this.soundGain.gain.value = this.soundEnabled ? this.soundVolume : 0;
+          this.soundGain.connect(this.ctx.destination);
 
-        this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = this.musicEnabled ? this.musicVolume : 0;
-        this.musicGain.connect(this.ctx.destination);
+          this.musicGain = this.ctx.createGain();
+          this.musicGain.gain.value = this.musicEnabled ? this.musicVolume : 0;
+          this.musicGain.connect(this.ctx.destination);
+        }
       }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
   }
 
   public updateSettings(sound: boolean, music: boolean, sVol: number, mVol: number) {

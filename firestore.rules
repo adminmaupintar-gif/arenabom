@@ -1,0 +1,206 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Tolak semua akses secara default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidWeapon(weapon) {
+      return weapon is string && weapon in ['bom', 'es', 'api', 'batu', 'lumpur', 'petir'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.nickname is string
+        && data.nickname.size() >= 1
+        && data.nickname.size() <= 12
+        && data.characterId is string
+        && isValidId(data.characterId)
+        && data.characterId.size() <= 40
+        && data.colorVariant is int
+        && data.colorVariant >= 0
+        && data.colorVariant <= 10
+        && isValidWeapon(data.selectedWeapon)
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 1000000
+        && data.correctAnswersCount is int
+        && data.correctAnswersCount >= 0
+        && data.correctAnswersCount <= 1000000
+        && data.totalQuizzesAnswered is int
+        && data.totalQuizzesAnswered >= 0
+        && data.totalQuizzesAnswered <= 1000000
+        && data.correctAnswersCount <= data.totalQuizzesAnswered
+        && data.matchesPlayed is int
+        && data.matchesPlayed >= 0
+        && data.matchesPlayed <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.nickname is string
+        && data.nickname.size() >= 1
+        && data.nickname.size() <= 12
+        && data.characterId is string
+        && isValidId(data.characterId)
+        && data.characterId.size() <= 40
+        && data.colorVariant is int
+        && data.colorVariant >= 0
+        && data.colorVariant <= 10
+        && isValidWeapon(data.selectedWeapon)
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 1000000
+        && data.correctAnswersCount is int
+        && data.correctAnswersCount >= 0
+        && data.correctAnswersCount <= 1000000
+        && data.totalQuizzesAnswered is int
+        && data.totalQuizzesAnswered >= 0
+        && data.totalQuizzesAnswered <= 1000000
+        && data.correctAnswersCount <= data.totalQuizzesAnswered
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (Private Owner-Only Profile & Cloud Save) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().keys().hasAll([
+          'uid', 'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
+          'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'matchesPlayed',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'uid', 'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
+          'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'matchesPlayed',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().kills <= 100
+        && incoming().totalQuizzesAnswered <= 100
+        && incoming().matchesPlayed <= 100;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().kills >= existing().kills
+        && incoming().kills <= existing().kills + 50
+        && incoming().correctAnswersCount >= existing().correctAnswersCount
+        && incoming().correctAnswersCount <= existing().correctAnswersCount + 50
+        && incoming().totalQuizzesAnswered >= existing().totalQuizzesAnswered
+        && incoming().totalQuizzesAnswered <= existing().totalQuizzesAnswered + 50
+        && incoming().matchesPlayed >= existing().matchesPlayed
+        && incoming().matchesPlayed <= existing().matchesPlayed + 20
+        && (
+          // Action 1: Update kustomisasi profil & senjata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'characterId', 'colorVariant', 'selectedWeapon', 'updatedAt'
+          ]) ||
+          // Action 2: Sinkronisasi progres pertandingan & kuis IPA
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
+            'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'matchesPlayed',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // --- Collection: /leaderboard/{entryId} (Public Non-PII Leaderboard, Owner-Write Only) ---
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId) && isVerifiedUser() && existing().isPublic == true;
+      allow list: if isVerifiedUser()
+        && existing().kills >= 0
+        && request.query.limit != null
+        && request.query.limit <= 20;
+
+      allow create: if isValidId(entryId)
+        && isOwner(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().keys().hasAll([
+          'uid', 'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
+          'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'isPublic',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'uid', 'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
+          'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'isPublic',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().kills <= 100
+        && incoming().totalQuizzesAnswered <= 100;
+
+      allow update: if isValidId(entryId)
+        && isOwner(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().kills >= existing().kills
+        && incoming().kills <= existing().kills + 50
+        && incoming().correctAnswersCount >= existing().correctAnswersCount
+        && incoming().correctAnswersCount <= existing().correctAnswersCount + 50
+        && incoming().totalQuizzesAnswered >= existing().totalQuizzesAnswered
+        && incoming().totalQuizzesAnswered <= existing().totalQuizzesAnswered + 50
+        && (
+          // Action 1: Sinkronisasi tampilan & senjata pada papan peringkat
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'characterId', 'colorVariant', 'selectedWeapon', 'updatedAt'
+          ]) ||
+          // Action 2: Pembaruan statistik eliminasi & kuis IPA
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
+            'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(entryId) && isOwner(entryId);
+    }
+  }
+}

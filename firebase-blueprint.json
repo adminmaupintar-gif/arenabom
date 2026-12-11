@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil dan progres pemain yang tersimpan di cloud untuk satu akun terautentikasi.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID pemilik profil.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Nama panggilan ramah anak di dalam arena.",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "characterId": {
+          "type": "string",
+          "description": "ID karakter 3D pilihan pemain.",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colorVariant": {
+          "type": "integer",
+          "description": "Indeks varian warna karakter (0-3)."
+        },
+        "selectedWeapon": {
+          "type": "string",
+          "description": "Senjata utama pilihan pemain.",
+          "enum": ["bom", "es", "api", "batu", "lumpur", "petir"]
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Total eliminasi lawan yang dikumpulkan pemain."
+        },
+        "correctAnswersCount": {
+          "type": "integer",
+          "description": "Total jawaban benar kuis IPA Gaya dan Usaha."
+        },
+        "totalQuizzesAnswered": {
+          "type": "integer",
+          "description": "Total kuis IPA Gaya dan Usaha yang dijawab."
+        },
+        "matchesPlayed": {
+          "type": "integer",
+          "description": "Jumlah pertandingan arena yang diikuti."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat profil dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat profil terakhir diperbarui."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "characterId",
+        "colorVariant",
+        "selectedWeapon",
+        "kills",
+        "correctAnswersCount",
+        "totalQuizzesAnswered",
+        "matchesPlayed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Entri papan peringkat publik non-PII untuk pemain Arena Lempar Senjata 3D.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID pemilik entri papan peringkat.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Nama panggilan tampilan publik (maksimal 12 karakter).",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "characterId": {
+          "type": "string",
+          "description": "ID karakter 3D yang dipakai pemain.",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colorVariant": {
+          "type": "integer",
+          "description": "Varian warna karakter."
+        },
+        "selectedWeapon": {
+          "type": "string",
+          "description": "Senjata andalan pemain.",
+          "enum": ["bom", "es", "api", "batu", "lumpur", "petir"]
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Total eliminasi lawan (non-negatif)."
+        },
+        "correctAnswersCount": {
+          "type": "integer",
+          "description": "Total jawaban benar kuis IPA Gaya dan Usaha."
+        },
+        "totalQuizzesAnswered": {
+          "type": "integer",
+          "description": "Total kuis yang pernah dijawab."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Penanda visibilitas papan skor publik."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat entri pertama dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat skor terakhir diperbarui."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "characterId",
+        "colorVariant",
+        "selectedWeapon",
+        "kills",
+        "correctAnswersCount",
+        "totalQuizzesAnswered",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Profil pribadi pemain yang menyimpan kustomisasi dan progres akun per UID."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Papan skor publik non-PII (ID dokumen sama dengan UID pemilik) untuk menampilkan peringkat teratas."
+    }
+  }
+}

@@ -258,23 +258,26 @@ export class ArenaRoom extends Room<any> {
     const mz = Number(input.moveZ) || 0;
     const mag = Math.hypot(mx, mz);
 
+    const rawAim = Number(input.aimAngle);
+    const hasValidAim = Number.isFinite(rawAim);
+
     if (mag > 0.05) {
       const normX = mx / Math.max(1, mag);
       const normZ = mz / Math.max(1, mag);
       player.vx = normX * speed;
       player.vz = normZ * speed;
-      player.rotation = typeof input.aimAngle === 'number' ? input.aimAngle : Math.atan2(normX, normZ);
+      player.rotation = hasValidAim ? rawAim : Math.atan2(normX, normZ);
     } else {
       player.vx = 0;
       player.vz = 0;
-      if (typeof input.aimAngle === 'number') {
-        player.rotation = input.aimAngle;
+      if (hasValidAim) {
+        player.rotation = rawAim;
       }
     }
 
     this.playerCooldowns.set(sessionId, cooldownData);
 
-    // 3. Serangan (melempar senjata dari dalam rumput menampakkan diri sejenak)
+    // 3. Serangan sambil tetap bergerak bebas (melempar senjata dari dalam rumput menampakkan diri sejenak)
     if (input.attack && player.lives > 0) {
       const weapon = WEAPONS[player.selectedWeapon as WeaponType] || WEAPONS.bom;
       const cooldownMs = weapon.cooldown * 1000;
@@ -284,7 +287,7 @@ export class ArenaRoom extends Room<any> {
         cooldownData.grassRevealUntil = now + GAME_CONSTANTS.GRASS_REVEAL_SECONDS * 1000;
         this.playerCooldowns.set(sessionId, cooldownData);
 
-        const aim = Number(input.aimAngle) ?? player.rotation;
+        const aim = hasValidAim ? rawAim : player.rotation;
         this.spawnProjectile(sessionId, player.selectedWeapon as WeaponType, player.x, player.z, aim);
       }
     }
@@ -815,25 +818,29 @@ export class ArenaRoom extends Room<any> {
     const cooldownData = this.playerCooldowns.get(botId);
 
     if (hasTarget) {
-      // Hadap ke lawan
+      // Hadap ke lawan sambil melakukan gerak menghindar (strafing) agar pertarungan kompetitif
       const angle = Math.atan2(targetX - bot.x, targetZ - bot.z);
       bot.rotation = angle;
 
-      // Dekati jika jarak > 16, menjauh jika jarak < 8
+      const strafeDir = Math.sin(now * 0.0018 + (bot.colorVariant || 1) * 2.1) >= 0 ? 1 : -1;
+      const perpX = Math.cos(angle) * strafeDir;
+      const perpZ = -Math.sin(angle) * strafeDir;
+
       if (nearestDist > 16) {
-        bot.vx = Math.sin(angle) * (GAME_CONSTANTS.PLAYER_SPEED * 0.7);
-        bot.vz = Math.cos(angle) * (GAME_CONSTANTS.PLAYER_SPEED * 0.7);
+        bot.vx = (Math.sin(angle) * 0.85 + perpX * 0.4) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
+        bot.vz = (Math.cos(angle) * 0.85 + perpZ * 0.4) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
       } else if (nearestDist < 8) {
-        bot.vx = -Math.sin(angle) * (GAME_CONSTANTS.PLAYER_SPEED * 0.6);
-        bot.vz = -Math.cos(angle) * (GAME_CONSTANTS.PLAYER_SPEED * 0.6);
+        bot.vx = (-Math.sin(angle) * 0.7 + perpX * 0.65) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
+        bot.vz = (-Math.cos(angle) * 0.7 + perpZ * 0.65) * (GAME_CONSTANTS.PLAYER_SPEED * 0.72);
       } else {
-        bot.vx = 0;
-        bot.vz = 0;
+        // Jarak tempur ideal: terus strafing gesit sambil melempar senjata!
+        bot.vx = perpX * (GAME_CONSTANTS.PLAYER_SPEED * 0.68);
+        bot.vz = perpZ * (GAME_CONSTANTS.PLAYER_SPEED * 0.68);
       }
 
-      // Lempar senjata jika siap
+      // Lempar senjata sambil tetap bergerak jika siap
       const weapon = WEAPONS[bot.selectedWeapon as WeaponType] || WEAPONS.bom;
-      if (cooldownData && now - cooldownData.lastAttackTime >= (weapon.cooldown + 0.8) * 1000) {
+      if (cooldownData && now - cooldownData.lastAttackTime >= (weapon.cooldown + 0.75) * 1000) {
         cooldownData.lastAttackTime = now;
         cooldownData.grassRevealUntil = now + GAME_CONSTANTS.GRASS_REVEAL_SECONDS * 1000;
         this.spawnProjectile(botId, bot.selectedWeapon as WeaponType, bot.x, bot.z, angle);

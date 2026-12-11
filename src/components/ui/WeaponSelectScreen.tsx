@@ -7,15 +7,19 @@ import { soundManager } from '../../services/audio.ts';
 import { FullscreenButton } from './FullscreenButton.tsx';
 
 interface WeaponSelectScreenProps {
+  initialWeapon?: WeaponType;
   onBack: () => void;
   onSelect: (weaponType: WeaponType) => void;
 }
 
 export const WeaponSelectScreen: React.FC<WeaponSelectScreenProps> = ({
+  initialWeapon,
   onBack,
   onSelect,
 }) => {
-  const [selectedWeapon, setSelectedWeapon] = useState<WeaponConfig>(WEAPONS.bom);
+  const [selectedWeapon, setSelectedWeapon] = useState<WeaponConfig>(
+    () => (initialWeapon && WEAPONS[initialWeapon]) || WEAPONS.bom
+  );
 
   const handlePick = (w: WeaponConfig) => {
     setSelectedWeapon(w);
@@ -57,20 +61,20 @@ export const WeaponSelectScreen: React.FC<WeaponSelectScreenProps> = ({
       </header>
 
       {/* Konten Utama */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row p-3 md:p-5 gap-4 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col sm:flex-row p-3 md:p-5 gap-3 sm:gap-4 overflow-hidden">
         {/* Kolom Kiri: Kartu Detail Senjata Terpilih dengan 3D Preview */}
-        <div className="w-full md:w-5/12 h-56 sm:h-64 md:h-full bg-slate-900 border-2 border-slate-700 rounded-3xl p-4 sm:p-5 flex flex-col justify-between relative overflow-hidden shrink-0">
+        <div className="w-full sm:w-5/12 h-44 sm:h-full bg-slate-900 border-2 border-slate-700 rounded-3xl p-3 sm:p-5 flex flex-col justify-between relative overflow-hidden shrink-0">
           <div className="z-10 flex items-center justify-between pointer-events-none">
             <div className="flex items-center gap-2">
               <span className="text-2xl sm:text-3xl">{selectedWeapon.ikon}</span>
               <div>
-                <h3 className="text-xl sm:text-2xl font-black text-white">{selectedWeapon.nama}</h3>
-                <span className="text-xs font-bold text-amber-400">Senjata Terpilih</span>
+                <h3 className="text-lg sm:text-2xl font-black text-white">{selectedWeapon.nama}</h3>
+                <span className="text-[11px] sm:text-xs font-bold text-amber-400">Senjata Terpilih</span>
               </div>
             </div>
             <div className="text-right">
-              <span className="text-xs text-slate-400">Cooldown</span>
-              <p className="text-base font-black text-sky-400 font-mono">{selectedWeapon.cooldown}s</p>
+              <span className="text-[11px] sm:text-xs text-slate-400">Cooldown</span>
+              <p className="text-sm sm:text-base font-black text-sky-400 font-mono">{selectedWeapon.cooldown}s</p>
             </div>
           </div>
 
@@ -80,9 +84,9 @@ export const WeaponSelectScreen: React.FC<WeaponSelectScreenProps> = ({
           </div>
 
           {/* Kotak Info Statistik & Deskripsi */}
-          <div className="z-10 bg-slate-950/85 backdrop-blur-md p-3 sm:p-4 rounded-2xl border border-slate-800 space-y-2 mt-auto">
-            <p className="text-xs sm:text-sm font-semibold text-slate-200">{selectedWeapon.deskripsi}</p>
-            <div className="grid grid-cols-2 gap-2 text-[11px] sm:text-xs pt-2 border-t border-slate-800">
+          <div className="z-10 bg-slate-950/85 backdrop-blur-md p-2.5 sm:p-4 rounded-2xl border border-slate-800 space-y-1.5 sm:space-y-2 mt-auto">
+            <p className="text-[11px] sm:text-sm font-semibold text-slate-200 line-clamp-2 sm:line-clamp-none">{selectedWeapon.deskripsi}</p>
+            <div className="hidden sm:grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-800">
               <div className="bg-emerald-950/50 border border-emerald-800/60 p-2 rounded-xl">
                 <span className="font-bold text-emerald-400 block mb-0.5">Kelebihan:</span>
                 <span className="text-emerald-200">{selectedWeapon.kelebihan}</span>
@@ -96,7 +100,7 @@ export const WeaponSelectScreen: React.FC<WeaponSelectScreenProps> = ({
         </div>
 
         {/* Kolom Kanan: Pilihan Kartu Semua Senjata */}
-        <div className="w-full md:w-7/12 flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-0.5">
+        <div className="w-full sm:w-7/12 flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto pr-0.5">
           {WEAPON_LIST.map((w) => {
             const isSelected = w.id === selectedWeapon.id;
 

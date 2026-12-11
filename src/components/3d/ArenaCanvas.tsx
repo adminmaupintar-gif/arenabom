@@ -16,6 +16,8 @@ interface ArenaCanvasProps {
   localPlayerId: string;
   spectateTargetId?: string;
   onPointerAim?: (angle: number) => void;
+  onCanvasAttackStart?: () => void;
+  onCanvasAttackEnd?: () => void;
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -35,32 +37,60 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+function checkWebGLAvailable(): boolean {
+  if (typeof document === 'undefined') return true;
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+  } catch {
+    return false;
+  }
+}
+
 const EnvironmentSetup: React.FC = () => {
   const { gl, scene } = useThree();
 
   useEffect(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.55;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let roomEnv: RoomEnvironment | null = null;
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+
+    try {
+      pmrem = new THREE.PMREMGenerator(gl);
+      roomEnv = new RoomEnvironment();
+      envTarget = pmrem.fromScene(roomEnv, 0.04);
+      scene.environment = envTarget.texture;
+      scene.environmentIntensity = 0.55;
+    } catch {
+      // Tetap lanjutkan render memakai ambient & directional lights jika PMREM gagal di GPU mobile lama
+    }
 
     return () => {
       scene.environment = null;
-      envTarget.dispose();
-      roomEnv.dispose();
-      pmrem.dispose();
+      try {
+        envTarget?.dispose();
+        roomEnv?.dispose();
+        pmrem?.dispose();
+      } catch {
+        // ignore cleanup error
+      }
     };
   }, [gl, scene]);
 
   return null;
 };
 
-// 60fps Local Physics Step + Smooth Camera Follower (supports Spectator Target switching)
+// 60fps Local Physics Step + Raycast Mouse Aim + Smooth Camera Follower
+const AIM_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.2);
+const RAYCASTER = new THREE.Raycaster();
+const AIM_HIT_POINT = new THREE.Vector3();
+
 const CameraController: React.FC<{
   localPlayerId: string;
   spectateTargetId?: string;
-}> = ({ localPlayerId, spectateTargetId }) => {
+  pointerNdcRef: React.MutableRefObject<{ x: number; y: number; active: boolean }>;
+  onPointerAim?: (angle: number) => void;
+}> = ({ localPlayerId, spectateTargetId, pointerNdcRef, onPointerAim }) => {
   const { camera } = useThree();
   const currentTarget = useRef(new THREE.Vector3(0, 0, 0));
 
@@ -101,6 +131,24 @@ const CameraController: React.FC<{
     camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredZ, 12, delta);
 
     camera.lookAt(currentTarget.current.x, currentTarget.current.y + 0.5, currentTarget.current.z);
+
+    // Hitung sudut bidikan mouse presisi pada bidang horizontal karakter saat bergerak
+    if (!spectateTargetId && pointerNdcRef.current.active && onPointerAim) {
+      const localLive = networkManager.players.get(localPlayerId);
+      if (localLive && !localLive.isDead) {
+        RAYCASTER.setFromCamera(
+          pointerNdcRef.current as unknown as THREE.Vector2,
+          camera
+        );
+        if (RAYCASTER.ray.intersectPlane(AIM_PLANE, AIM_HIT_POINT)) {
+          const dx = AIM_HIT_POINT.x - localLive.x;
+          const dz = AIM_HIT_POINT.z - localLive.z;
+          if (Math.hypot(dx, dz) > 0.25) {
+            onPointerAim(Math.atan2(dx, dz));
+          }
+        }
+      }
+    }
   });
 
   return null;
@@ -114,37 +162,98 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   localPlayerId,
   spectateTargetId,
   onPointerAim,
+  onCanvasAttackStart,
+  onCanvasAttackEnd,
 }) => {
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
+  const [webglSupported] = useState(() => checkWebGLAvailable());
+  const [contextLost, setContextLost] = useState(false);
+  const pointerNdcRef = useRef({ x: 0, y: 0, active: false });
 
   const localPlayer = useMemo(() => {
     return players.find((p) => p.id === localPlayerId) || players[0];
   }, [players, localPlayerId]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!onPointerAim || !localPlayer || localPlayer.isDead) return;
+  const updatePointerNdc = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    const dx = e.clientX - rect.left - centerX;
-    const dy = e.clientY - rect.top - centerY;
-    const angle = Math.atan2(dx, dy);
-    onPointerAim(angle);
+    if (rect.width <= 0 || rect.height <= 0) return;
+    pointerNdcRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdcRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    pointerNdcRef.current.active = true;
   };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    updatePointerNdc(e);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    updatePointerNdc(e);
+    if (localPlayer && !localPlayer.isDead) {
+      onCanvasAttackStart?.();
+    }
+  };
+
+  const handlePointerUp = () => {
+    onCanvasAttackEnd?.();
+  };
+
+  if (!webglSupported || contextLost) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center">
+        <div className="max-w-sm bg-slate-900 border-2 border-amber-400 rounded-3xl p-5 space-y-3 shadow-2xl">
+          <p className="text-3xl">🛡️</p>
+          <h3 className="text-lg font-black text-amber-300">
+            {contextLost ? 'Grafis 3D Perlu Disegarkan' : 'Browser Belum Mendukung WebGL 3D'}
+          </h3>
+          <p className="text-xs text-slate-300">
+            {contextLost
+              ? 'Memori grafis perangkat penuh sementara. Ketuk tombol di bawah untuk memuat ulang arena 3D.'
+              : 'Aktifkan akselerasi perangkat keras atau buka menggunakan Chrome / Safari versi terbaru.'}
+          </p>
+          {contextLost && (
+            <button
+              onClick={() => setContextLost(false)}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl cursor-pointer"
+            >
+              Muat Ulang Arena 3D
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
       className="w-full h-full relative cursor-crosshair touch-none-all select-none"
       onPointerMove={handlePointerMove}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onPointerLeave={() => {
+        pointerNdcRef.current.active = false;
+        onCanvasAttackEnd?.();
+      }}
     >
       <Canvas
         shadows={!isSoftwareGl}
-        dpr={isSoftwareGl ? 1 : [1, 2]}
+        dpr={isSoftwareGl ? 1 : [1, 1.75]}
         gl={{
           antialias: !isSoftwareGl,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.08,
+        }}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener('webglcontextlost', (ev) => {
+            ev.preventDefault();
+            setContextLost(true);
+          });
+          gl.domElement.addEventListener('webglcontextrestored', () => {
+            setContextLost(false);
+          });
         }}
         camera={{ position: [0, 22, 22], fov: 48 }}
         style={{ width: '100%', height: '100%' }}
@@ -171,7 +280,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           shadow-bias={-0.0002}
         />
 
-        <CameraController localPlayerId={localPlayerId} spectateTargetId={spectateTargetId} />
+        <CameraController
+          localPlayerId={localPlayerId}
+          spectateTargetId={spectateTargetId}
+          pointerNdcRef={pointerNdcRef}
+          onPointerAim={onPointerAim}
+        />
 
         <VoxelArena firePuddles={firePuddles} explosions={explosions} />
 
