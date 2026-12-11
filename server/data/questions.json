@@ -1,0 +1,568 @@
+{
+  "pengaturan": {
+    "acakSoal": true,
+    "keterangan": "Bank Soal IPA Bab Gaya dan Usaha untuk Game Edukasi Arena Lempar Senjata 3D."
+  },
+  "soal": [
+    {
+      "id": 1,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Tarikan atau dorongan yang dapat menyebabkan benda bergerak atau berubah bentuk disebut...",
+      "pilihan": [
+        "A. Usaha",
+        "B. Daya",
+        "C. Gaya",
+        "D. Energi"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Dalam IPA, gaya didefinisikan sebagai tarikan atau dorongan yang diberikan kepada suatu benda."
+    },
+    {
+      "id": 2,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Satuan gaya dalam Sistem Internasional (SI) adalah...",
+      "pilihan": [
+        "A. Joule (J)",
+        "B. Newton (N)",
+        "C. Watt (W)",
+        "D. Meter (m)"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Satuan gaya dalam SI adalah Newton (N), diambil dari nama ilmuwan Sir Isaac Newton."
+    },
+    {
+      "id": 3,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Alat yang digunakan untuk mengukur besarnya gaya tarik adalah...",
+      "pilihan": [
+        "A. Termometer",
+        "B. Barometer",
+        "C. Dinamometer",
+        "D. Amperemeter"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Dinamometer (neraca pegas) bekerja berdasarkan pertambahan panjang pegas untuk mengukur besar gaya."
+    },
+    {
+      "id": 4,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Saat kamu menendang bola yang awalnya diam hingga melesat ke gawang, gaya berfungsi untuk...",
+      "pilihan": [
+        "A. Mengubah benda diam menjadi bergerak",
+        "B. Mengubah wujud benda padat menjadi cair",
+        "C. Menghilangkan massa benda",
+        "D. Memperbesar suhu bola"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Tendangan memberikan gaya dorong sehingga bola yang tadinya diam mulai bergerak."
+    },
+    {
+      "id": 5,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Kiper menangkap bola yang ditendang lawan hingga bola berhenti. Hal ini membuktikan gaya dapat...",
+      "pilihan": [
+        "A. Mempercepat gerak benda",
+        "B. Menghentikan gerak benda",
+        "C. Mengubah warna benda",
+        "D. Menambah berat benda"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Tangan kiper memberi gaya berlawanan arah gerak bola sehingga kecepatan bola menjadi nol (berhenti)."
+    },
+    {
+      "id": 6,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Ketika bermain plastisin atau tanah liat lalu menekan dan membentuknya menjadi patung, gaya yang diberikan bertujuan untuk...",
+      "pilihan": [
+        "A. Mengubah arah gerak benda",
+        "B. Menghentikan benda",
+        "C. Mengubah bentuk benda",
+        "D. Menambah massa benda"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Tekanan tangan memberi gaya pada benda plastis sehingga bentuknya berubah."
+    },
+    {
+      "id": 7,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Pemain bulu tangkis memukul kok yang datang ke arahnya agar berbalik ke lapangan lawan. Peristiwa ini menunjukkan gaya dapat...",
+      "pilihan": [
+        "A. Mengubah arah gerak benda",
+        "B. Menghilangkan gravitasi",
+        "C. Mengubah jenis benda",
+        "D. Membuat benda melayang selamanya"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Pukulan raket mengubah arah kecepatan kok menuju area lawan."
+    },
+    {
+      "id": 8,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Gaya yang terjadi ketika dua permukaan benda saling bersentuhan dan cenderung menghambat gerak disebut...",
+      "pilihan": [
+        "A. Gaya pegas",
+        "B. Gaya gesek",
+        "C. Gaya magnet",
+        "D. Gaya gravitasi"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Gaya gesek muncul antara dua permukaan yang bersentuhan dan arahnya selalu berlawanan dengan arah gerak."
+    },
+    {
+      "id": 9,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Mengapa alur ban mobil dan sol sepatu dibuat kasar dan bergerigi?",
+      "pilihan": [
+        "A. Memperkecil gaya gesek agar licin",
+        "B. Menghilangkan gaya gravitasi",
+        "C. Memperbesar gaya gesek agar tidak mudah tergelincir",
+        "D. Mengurangi berat kendaraan"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Permukaan kasar memperbesar gaya gesek dengan jalan sehingga ban dan sepatu mencengkeram lebih kuat."
+    },
+    {
+      "id": 10,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Pemberian oli atau pelumas pada rantai sepeda bertujuan untuk...",
+      "pilihan": [
+        "A. Memperbesar gaya gesek",
+        "B. Memperkecil gaya gesek agar putaran lancar dan tidak cepat aus",
+        "C. Menambah gaya magnet pada rantai",
+        "D. Menghentikan putaran roda"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Oli melicinkan permukaan logam yang bergesekan sehingga gaya gesek dan keausan berkurang."
+    },
+    {
+      "id": 11,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Buah mangga yang matang jatuh ke tanah karena adanya...",
+      "pilihan": [
+        "A. Gaya gravitasi bumi",
+        "B. Gaya pegas",
+        "C. Gaya listrik statis",
+        "D. Gaya otot"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Gaya gravitasi bumi menarik semua benda bermassa menuju pusat bumi."
+    },
+    {
+      "id": 12,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Saat menarik karet ketapel atau menekan per (spring) lalu melepaskannya, gaya yang bekerja adalah...",
+      "pilihan": [
+        "A. Gaya magnet",
+        "B. Gaya pegas",
+        "C. Gaya gravitasi",
+        "D. Gaya listrik"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Gaya pegas muncul dari benda elastis yang diregangkan atau dimampatkan untuk kembali ke bentuk semula."
+    },
+    {
+      "id": 13,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Contoh pemanfaatan gaya otot dalam kehidupan sehari-hari adalah...",
+      "pilihan": [
+        "A. Jarum kompas menunjuk arah utara",
+        "B. Penggaris plastik menarik potongan kertas",
+        "C. Anak mengangkat tas sekolah dan mengayuh sepeda",
+        "D. Air terjun mengalir ke bawah"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Gaya otot berasal dari tarikan dan kontraksi otot makhluk hidup saat mengangkat atau mendorong benda."
+    },
+    {
+      "id": 14,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Penggaris plastik yang digosokkan ke rambut kering dapat menarik sobekan kertas kecil karena adanya...",
+      "pilihan": [
+        "A. Gaya listrik statis",
+        "B. Gaya gesek udara",
+        "C. Gaya gravitasi",
+        "D. Gaya pegas"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Gosokan memindahkan muatan listrik sehingga penggaris bermuatan listrik statis dan menarik kertas."
+    },
+    {
+      "id": 15,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Gaya yang bekerja tanpa harus menyentuh bendanya secara langsung (gaya tak sentuh) adalah...",
+      "pilihan": [
+        "A. Gaya otot dan gaya gesek",
+        "B. Gaya gravitasi, gaya magnet, dan gaya listrik",
+        "C. Gaya dorong meja dan gaya pegas",
+        "D. Gaya tarik tali dan gaya gesek"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Gravitasi, magnet, dan listrik bekerja melalui medan sehingga tetap memengaruhi benda dari jarak jauh."
+    },
+    {
+      "id": 16,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Andi mendorong meja ke kanan dengan gaya 25 N dan Budi ikut mendorong ke kanan dengan gaya 15 N. Resultan gayanya adalah...",
+      "pilihan": [
+        "A. 10 N ke kanan",
+        "B. 10 N ke kiri",
+        "C. 40 N ke kanan",
+        "D. 40 N ke kiri"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Dua gaya yang searah dijumlahkan: R = 25 N + 15 N = 40 N ke arah kanan."
+    },
+    {
+      "id": 17,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Pada lomba tarik tambang, tim A menarik ke kiri sebesar 120 N dan tim B menarik ke kanan sebesar 90 N. Resultan gayanya adalah...",
+      "pilihan": [
+        "A. 210 N ke kanan",
+        "B. 30 N ke kiri",
+        "C. 30 N ke kanan",
+        "D. 0 N"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Dua gaya berlawanan arah dikurangkan: R = 120 N - 90 N = 30 N mengikuti arah gaya terbesar (ke kiri)."
+    },
+    {
+      "id": 18,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Jika dua anak mendorong kotak dari arah berlawanan dengan gaya sama besar yaitu 50 N ke kanan dan 50 N ke kiri, maka kotak akan...",
+      "pilihan": [
+        "A. Bergerak cepat ke kanan",
+        "B. Bergerak lambat ke kiri",
+        "C. Tetap diam karena resultan gaya 0 N",
+        "D. Terbang ke atas"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Resultan gaya = 50 N - 50 N = 0 N (gaya setimbang), sehingga benda yang diam tetap diam."
+    },
+    {
+      "id": 19,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Sebuah benda bermassa 5 kg dikenai percepatan 4 m/s². Berdasarkan Hukum II Newton (F = m × a), besar gaya yang bekerja adalah...",
+      "pilihan": [
+        "A. 9 N",
+        "B. 20 N",
+        "C. 1,25 N",
+        "D. 16 N"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Rumus Hukum II Newton: F = m × a = 5 kg × 4 m/s² = 20 N."
+    },
+    {
+      "id": 20,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Berat suatu benda (w = m × g) di Bumi untuk benda bermassa 6 kg dengan percepatan gravitasi g = 10 m/s² adalah...",
+      "pilihan": [
+        "A. 16 N",
+        "B. 60 N",
+        "C. 6 N",
+        "D. 600 N"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Gaya berat w = m × g = 6 kg × 10 m/s² = 60 N."
+    },
+    {
+      "id": 21,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Dalam ilmu Fisika dan IPA, syarat terjadinya usaha pada suatu benda adalah...",
+      "pilihan": [
+        "A. Ada gaya yang bekerja dan benda mengalami perpindahan",
+        "B. Benda diam di tempat tanpa berpindah",
+        "C. Gaya diberikan sangat besar meski benda tidak bergerak",
+        "D. Benda berubah warna tanpa gaya"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Usaha terjadi jika ada gaya (F) yang searah/memiliki komponen pada arah gerak dan benda berpindah posisi (s)."
+    },
+    {
+      "id": 22,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Satuan Usaha dalam Sistem Internasional (SI) adalah...",
+      "pilihan": [
+        "A. Newton",
+        "B. Joule",
+        "C. Pascal",
+        "D. Hertz"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Satuan usaha dalam SI adalah Joule (J), di mana 1 Joule = 1 Newton × 1 meter."
+    },
+    {
+      "id": 23,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Rumus yang benar untuk menghitung besarnya Usaha (W) dari gaya (F) dan perpindahan searah (s) adalah...",
+      "pilihan": [
+        "A. W = F + s",
+        "B. W = F / s",
+        "C. W = F × s",
+        "D. W = s / F"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Usaha (W) adalah hasil kali antara besar gaya (F) dan jarak perpindahan benda (s): W = F × s."
+    },
+    {
+      "id": 24,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Siti mendorong rak buku dengan gaya 40 N sehingga rak bergeser sejauh 3 meter. Besar usaha yang dilakukan Siti adalah...",
+      "pilihan": [
+        "A. 43 Joule",
+        "B. 120 Joule",
+        "C. 13,3 Joule",
+        "D. 37 Joule"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "W = F × s = 40 N × 3 m = 120 Joule."
+    },
+    {
+      "id": 25,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Rudi mendorong dinding kelas yang sangat kokoh dengan gaya 100 N selama 10 menit, tetapi dinding tidak bergeser sama sekali. Usaha yang dilakukan Rudi sebesar...",
+      "pilihan": [
+        "A. 1000 Joule",
+        "B. 100 Joule",
+        "C. 10 Joule",
+        "D. 0 Joule"
+      ],
+      "jawaban": "D",
+      "gambar": "",
+      "pembahasan": "Karena perpindahan (s) = 0 meter, maka W = F × s = 100 N × 0 m = 0 Joule."
+    },
+    {
+      "id": 26,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Sebuah kotak ditarik oleh gaya 25 N hingga berpindah sejauh 4 meter. Berapakah usaha yang bekerja pada kotak tersebut?",
+      "pilihan": [
+        "A. 100 Joule",
+        "B. 29 Joule",
+        "C. 6,25 Joule",
+        "D. 50 Joule"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "W = F × s = 25 N × 4 m = 100 Joule."
+    },
+    {
+      "id": 27,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Untuk memindahkan lemari sejauh 5 meter diperlukan usaha sebesar 300 Joule. Besar gaya dorong yang diberikan adalah...",
+      "pilihan": [
+        "A. 1500 N",
+        "B. 60 N",
+        "C. 295 N",
+        "D. 305 N"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Dari rumus W = F × s, maka F = W / s = 300 J / 5 m = 60 N."
+    },
+    {
+      "id": 28,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Sebuah gaya sebesar 30 N melakukan usaha 180 Joule untuk menggeser meja. Berapa jauh meja tersebut berpindah?",
+      "pilihan": [
+        "A. 6 meter",
+        "B. 5 meter",
+        "C. 150 meter",
+        "D. 210 meter"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Jarak perpindahan s = W / F = 180 J / 30 N = 6 meter."
+    },
+    {
+      "id": 29,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Dua orang anak menarik gerobak ke arah yang sama masing-masing dengan gaya 35 N dan 25 N sejauh 4 meter. Total usaha mereka adalah...",
+      "pilihan": [
+        "A. 60 Joule",
+        "B. 240 Joule",
+        "C. 40 Joule",
+        "D. 140 Joule"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Resultan gaya F = 35 + 25 = 60 N. Usaha W = 60 N × 4 m = 240 Joule."
+    },
+    {
+      "id": 30,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Beni mendorong meja ke kanan 60 N, sedangkan Edo menahan dari arah berlawanan 20 N. Meja tetap bergeser ke kanan sejauh 2 meter. Usaha totalnya adalah...",
+      "pilihan": [
+        "A. 160 Joule",
+        "B. 80 Joule",
+        "C. 40 Joule",
+        "D. 120 Joule"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Resultan gaya F = 60 N - 20 N = 40 N ke kanan. Usaha W = 40 N × 2 m = 80 Joule."
+    },
+    {
+      "id": 31,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Seseorang mengangkat kotak kardus ke atas lemari setinggi 2 meter dengan gaya angkat 50 N. Usaha yang dilakukan untuk mengangkat kardus adalah...",
+      "pilihan": [
+        "A. 25 Joule",
+        "B. 52 Joule",
+        "C. 100 Joule",
+        "D. 200 Joule"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Arah gaya dan perpindahan sama-sama ke atas, sehingga W = 50 N × 2 m = 100 Joule."
+    },
+    {
+      "id": 32,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Besarnya usaha yang dilakukan per satuan waktu (P = W / t) disebut...",
+      "pilihan": [
+        "A. Gaya",
+        "B. Daya",
+        "C. Massa",
+        "D. Tekanan"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Daya (Power) adalah laju melakukan usaha setiap detik, dengan satuan Watt (Joule/detik)."
+    },
+    {
+      "id": 33,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Sebuah mesin melakukan usaha sebesar 600 Joule dalam waktu 10 detik. Berapa besar daya mesin tersebut?",
+      "pilihan": [
+        "A. 60 Watt",
+        "B. 6000 Watt",
+        "C. 610 Watt",
+        "D. 6 Watt"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Daya P = W / t = 600 Joule / 10 detik = 60 Watt."
+    },
+    {
+      "id": 34,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Ketika kita menginjak rem sepeda saat melaju kencang, gaya yang bekerja menghentikan roda adalah...",
+      "pilihan": [
+        "A. Gaya magnet",
+        "B. Gaya gesek antara kampas rem dan pelek roda",
+        "C. Gaya pegas pedal",
+        "D. Gaya listrik"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Kampas rem menekan pelek sehingga timbul gaya gesek yang memperlambat hingga menghentikan sepeda."
+    },
+    {
+      "id": 35,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Manakah kegiatan di bawah ini yang menurut IPA menghasilkan nilai usaha PALING BESAR?",
+      "pilihan": [
+        "A. Mendorong tembok sekuat tenaga sampai berkeringat",
+        "B. Memegang buku diam di atas meja selama 1 jam",
+        "C. Menarik gerobak gaya 50 N sejauh 6 meter",
+        "D. Menarik gerobak gaya 30 N sejauh 4 meter"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Pilihan A dan B bernilai 0 J karena tidak berpindah. Pilihan C = 50 × 6 = 300 J, lebih besar dari D = 120 J."
+    },
+    {
+      "id": 36,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Menggunakan papan miring (bidang miring) untuk menaikkan drum ke bak truk bertujuan untuk...",
+      "pilihan": [
+        "A. Memperkecil gaya yang dibutuhkan saat menaikkan beban",
+        "B. Memperbesar berat drum",
+        "C. Menghilangkan usaha total menjadi nol",
+        "D. Mengurangi jarak tempuh"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Bidang miring memperpanjang lintasan sehingga gaya kuasa yang dibutuhkan menjadi lebih kecil dan lebih ringan."
+    },
+    {
+      "id": 37,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Untuk mencabut paku yang menancap kuat di kayu menggunakan linggis atau palu cakar, pesawat sederhana yang dipakai adalah...",
+      "pilihan": [
+        "A. Katrol tetap",
+        "B. Bidang miring",
+        "C. Tuas / Pengungkit",
+        "D. Roda berporos"
+      ],
+      "jawaban": "C",
+      "gambar": "",
+      "pembahasan": "Linggis dan palu cakar bekerja sebagai tuas (pengungkit) yang melipatgandakan gaya otot kita."
+    },
+    {
+      "id": 38,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Pada pengungkit (tuas), keuntungan mekanis semakin besar dan terasa semakin ringan jika...",
+      "pilihan": [
+        "A. Lengan kuasa dibuat lebih panjang daripada lengan beban",
+        "B. Lengan beban lebih panjang dari lengan kuasa",
+        "C. Titik tumpu dijauhkan dari beban",
+        "D. Gaya kuasa diperkecil tanpa tuas"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Semakin panjang lengan kuasa dibandingkan lengan beban, gaya yang diperlukan untuk mengangkat beban semakin kecil."
+    },
+    {
+      "id": 39,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Saat menggambar ember air dari sumur menggunakan katrol tetap di atas, fungsi utama katrol tetap tersebut adalah...",
+      "pilihan": [
+        "A. Mengubah arah gaya tarik ke bawah agar lebih mudah dilakukan",
+        "B. Menghilangkan gaya berat air",
+        "C. Mengurangi massa ember",
+        "D. Mengubah air menjadi ringan tanpa gaya"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Katrol tetap memiliki keuntungan mekanis 1, namun sangat membantu karena mengubah arah tarikan menjadi ke bawah dibantu berat badan."
+    },
+    {
+      "id": 40,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Sebuah bola dilempar ke atas. Ketika bola bergerak naik, arah gaya gravitasi bumi bekerja...",
+      "pilihan": [
+        "A. Ke atas searah gerak bola",
+        "B. Ke bawah berlawanan dengan gerak naik bola",
+        "C. Ke samping kanan",
+        "D. Hilang saat bola bergerak"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Gaya gravitasi selalu mengarah ke bawah (pusat bumi), sehingga memperlambat bola yang dilempar ke atas hingga berbalik jatuh."
+    }
+  ]
+}

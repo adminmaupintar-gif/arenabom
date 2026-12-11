@@ -1,0 +1,6 @@
+{
+  "name": "Arena Lempar Senjata Edukasi 3D",
+  "description": "Game aksi arena 3D multiplayer bergaya voxel untuk anak-anak: bertarung melempar senjata, isi nyawa lewat kuis potion edukatif, dan ganti senjata dengan menjawab tantangan soal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

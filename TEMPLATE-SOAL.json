@@ -1,0 +1,36 @@
+{
+  "pengaturan": {
+    "acakSoal": true,
+    "keterangan": "Template contoh soal IPA Bab Gaya dan Usaha. Salin format di bawah ini ke server/data/questions.json."
+  },
+  "soal": [
+    {
+      "id": 101,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Seseorang mendorong meja dengan gaya 30 N hingga berpindah 4 meter. Berapa usahanya?",
+      "pilihan": [
+        "A. 34 Joule",
+        "B. 120 Joule",
+        "C. 7,5 Joule",
+        "D. 60 Joule"
+      ],
+      "jawaban": "B",
+      "gambar": "",
+      "pembahasan": "Usaha W = F × s = 30 N × 4 m = 120 Joule."
+    },
+    {
+      "id": 102,
+      "kategori": "IPA - Gaya & Usaha",
+      "pertanyaan": "Satuan gaya dalam Sistem Internasional adalah...",
+      "pilihan": [
+        "A. Newton",
+        "B. Joule",
+        "C. Watt",
+        "D. Meter"
+      ],
+      "jawaban": "A",
+      "gambar": "",
+      "pembahasan": "Gaya diukur dalam satuan Newton (N)."
+    }
+  ]
+}

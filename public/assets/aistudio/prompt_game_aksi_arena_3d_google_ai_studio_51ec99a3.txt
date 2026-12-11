@@ -1,0 +1,199 @@
+=====================================================================
+PROMPT GOOGLE AI STUDIO (BUILD MODE)
+GAME AKSI ARENA 3D MULTIPLAYER EDUKASI UNTUK ANAK (GAYA ROBLOX / MCPE)
+=====================================================================
+
+PERAN
+Kamu adalah senior game developer multiplayer web 3D dan UI/UX designer untuk game anak-anak. Buatkan game web "ARENA LEMPAR SENJATA EDUKASI" yang lengkap, stabil, lancar, dan siap di-deploy. Seluruh teks antarmuka berbahasa Indonesia dengan bahasa sederhana yang ramah anak.
+
+---------------------------------------------------------------------
+1. KONSEP GAME
+---------------------------------------------------------------------
+- Game aksi multiplayer realtime 3D bergaya voxel/blocky seperti Roblox atau Minecraft PE, dimainkan anak-anak lewat browser HP (utama), tablet, dan laptop.
+- Banyak pemain masuk ke SATU arena yang sangat luas dan saling melempar senjata. Pemain hanya bisa BERJALAN dan MENYERANG (tanpa lompat, tanpa senjata jarak dekat, tanpa fitur lain).
+- Setiap pemain punya 2 NYAWA. Bila nyawa habis, pemain tidak bisa bertarung dan harus ISI ULANG NYAWA di menu POTION dengan menjawab soal: 1 soal benar = 1 nyawa. Setelah punya nyawa, pemain bisa bertarung lagi.
+- Konten kekerasan harus ramah anak: tidak ada darah, tidak ada gore. Pemain yang "kalah" berubah menjadi bintang/efek lucu dan menghilang, lalu muncul kembali di titik lahir.
+- Pemain TIDAK perlu login. Setelah memilih karakter dan senjata, pemain langsung masuk arena.
+
+---------------------------------------------------------------------
+2. TECH STACK & ARSITEKTUR (WAJIB)
+---------------------------------------------------------------------
+Frontend:
+- React + TypeScript + Vite, Three.js lewat @react-three/fiber dan @react-three/drei, Zustand untuk state, Tailwind CSS untuk UI 2D.
+- Semua model 3D dibuat PROSEDURAL dari kotak/voxel (BoxGeometry, InstancedMesh) dengan warna flat atau tekstur pixel buatan sendiri lewat canvas. Jangan memakai aset berbayar/berhak cipta, jangan memakai logo, nama, atau karakter milik Roblox atau Minecraft; cukup meniru GAYA blocky-nya.
+
+Multiplayer (INTI KESTABILAN PING):
+- Gunakan server realtime Node.js + Colyseus (WebSocket) dengan arsitektur SERVER-AUTHORITATIVE: server menjalankan simulasi (posisi, tabrakan, damage, status efek, nyawa), klien hanya mengirim input.
+- Tick rate server 20-30 Hz. Klien merender 60 FPS dengan teknik berikut agar gerakan luwes dan lincah walau ping bervariasi:
+  a. CLIENT-SIDE PREDICTION + SERVER RECONCILIATION untuk karakter sendiri (gerak terasa instan, dikoreksi halus bila berbeda dengan server).
+  b. ENTITY INTERPOLATION (buffer 100-150 ms) untuk pemain lain agar gerak mereka mulus tanpa patah-patah.
+  c. Proyektil senjata diprediksi di klien dan diverifikasi di server; ledakan, beku, dan api hanya dianggap sah bila dikonfirmasi server.
+  d. Kompresi pesan jaringan (kirim hanya delta/perubahan, posisi dikuantisasi, interest management: kirim data hanya untuk pemain dan objek dalam radius pandang).
+- Tampilkan indikator ping (ms) kecil di pojok layar dengan warna hijau/kuning/merah, dan pesan "Koneksi lemah" bila ping tinggi. Sediakan auto-reconnect: bila koneksi putus, coba sambung ulang dan pulihkan karakter tanpa kehilangan nyawa dan senjata.
+- Kapasitas satu ruangan arena: 30-50 pemain (konfigurable). Bila penuh, otomatis buat atau masuk ke ruangan lain. Sediakan opsi isi ruangan dengan bot sederhana bila pemain masih sedikit (bot berjalan acak dan melempar senjata ke pemain terdekat, bisa dimatikan lewat konfigurasi).
+- Penting: server realtime berbasis WebSocket TIDAK bisa berjalan di Vercel serverless. Pisahkan proyek menjadi dua bagian: (1) /client (frontend, deploy ke Vercel) dan (2) /server (Colyseus, deploy ke layanan yang mendukung WebSocket seperti Railway, Render, atau Fly.io). Alamat server dibaca dari VITE_SERVER_URL. Sertakan Dockerfile atau perintah start yang jelas, health-check endpoint, dan petunjuk deploy di README.
+
+Identitas pemain tanpa login:
+- Saat pertama membuka game, buat ID perangkat acak (UUID) dan simpan di localStorage dan IndexedDB. Gunakan juga Firebase Anonymous Authentication (bila dikonfigurasi) agar ID lebih tahan hilang. ID inilah yang menjadi kunci data pemain (nyawa, senjata, karakter, nama panggilan).
+- Data pemain (nyawa, senjata terpilih, karakter, jumlah jawaban benar) disimpan di sisi SERVER (Firestore atau database sederhana seperti SQLite/Redis di server) dan disinkronkan ke klien, supaya anak tidak bisa curang dengan mengubah localStorage atau me-refresh halaman.
+- Nyawa pemain harus TETAP 0 bila anak menutup lalu membuka game lagi (atau me-refresh) di HP yang sama. Anak wajib mengisi nyawa lewat menu POTION dulu. Catatan untuk README: data akan hilang bila anak menghapus data browser atau memakai HP/browser lain; jelaskan hal ini dengan bahasa sederhana.
+
+---------------------------------------------------------------------
+3. ALUR LAYAR (SCREEN FLOW)
+---------------------------------------------------------------------
+LAYAR 1 - Beranda
+- Logo game blocky, tombol besar "MAIN", input "Nama Panggilan" (maksimal 12 karakter, filter kata kasar bahasa Indonesia sederhana, hanya huruf, angka, dan spasi; jangan meminta data pribadi).
+- Pengaturan ringan: suara, musik, kualitas grafik (Rendah/Sedang/Tinggi, default otomatis menurut performa perangkat).
+
+LAYAR 2 - Pilih Karakter
+- Minimal 16 karakter yang BERAGAM dan menarik, bergaya voxel, campuran manusia kartun, hewan, monster lucu, robot, ksatria, ninja, penyihir, astronot, dinosaurus, hantu lucu, alien, dan sebagainya. Setiap karakter punya warna/skin pilihan (minimal 3 varian warna).
+- Pratinjau 3D berputar dengan animasi idle (goyang/lambaikan tangan). Karakter dikunci dengan jelas bila ada yang disiapkan sebagai hadiah (opsional, default semua terbuka).
+- Semua karakter punya kemampuan dan kecepatan SAMA agar adil (karakter hanya soal tampilan).
+
+LAYAR 3 - Pilih Senjata (lihat bagian 5)
+- Pilih satu senjata awal gratis dari daftar. Tampilkan kartu besar tiap senjata: gambar 3D berputar, nama, dan deskripsi singkat ("Bom: meledak langsung!").
+
+LAYAR 4 - Arena (game utama)
+- Setelah memilih karakter dan senjata, pemain LANGSUNG masuk arena tanpa login. Tampilkan layar loading singkat dengan tips bermain.
+
+LAYAR 5 - Menu POTION (lihat bagian 6) dan Menu Ganti Senjata (lihat bagian 7), dapat dibuka dari tombol di HUD kapan pun (selama tidak sedang terkena serangan).
+
+---------------------------------------------------------------------
+4. ARENA & KONTROL
+---------------------------------------------------------------------
+ARENA:
+- Arena SANGAT LUAS (misalnya 300 x 300 unit atau lebih), tema voxel berwarna cerah dengan beberapa zona: padang rumput, hutan blocky, desa kecil, danau/kolam, gurun, area salju, dan gunung batu. Beri area terbuka luas untuk bertempur dan rintangan tembok/rumah/pohon/batu besar yang bisa dipakai bersembunyi serta memantulkan batu.
+- Dinding pembatas arena dan dinding rintangan harus bisa memantulkan senjata BATU sekali (lihat bagian 5).
+- Banyak titik lahir (spawn) tersebar; pemain muncul di titik terjauh dari musuh. Beri perlindungan singkat (kebal 3 detik berkedip) setelah muncul.
+- Performa: gunakan InstancedMesh, frustum culling, level-of-detail (LOD), batas jarak render dengan kabut halus, dan bayangan terbatas. Target 60 FPS di HP kelas menengah, minimal 30 FPS di perangkat rendah. Pastikan model karakter ringan.
+- Minimap kecil di pojok menampilkan posisi pemain dan titik pemain lain terdekat.
+
+KONTROL (hanya JALAN dan SERANG):
+- HP/tablet: joystick virtual besar di kiri bawah untuk berjalan, tombol besar "SERANG" di kanan bawah. Untuk membidik, pemain menggeser jari di area kanan layar (atau tombol serang bisa ditahan dan digeser untuk mengatur arah lalu dilepas untuk melempar), dengan garis bidik/lintasan lemparan yang terlihat. Tombol ukuran minimal 72px dan nyaman untuk jari anak.
+- Laptop: WASD atau tombol panah untuk jalan, klik mouse untuk bidik dan lempar (atau spasi untuk melempar ke arah menghadap).
+- Tidak ada fungsi lompat, jongkok, lari, atau senjata lain.
+- Gerakan harus LUWES dan LINCAH: percepatan dan perlambatan halus, karakter berputar halus menghadap arah gerak, animasi jalan yang mulus (ayun tangan dan kaki), animasi lempar yang jelas, kamera mengikuti dengan lembut dari sudut pandang orang ketiga (miring dari atas-belakang) dengan sedikit guncangan saat ledakan.
+- Cooldown lempar: sekitar 0,8-1,5 detik per senjata (ditampilkan dengan lingkaran cooldown di tombol serang). Dasar kecepatan jalan dan cooldown dibuat sebagai konstanta konfigurasi agar mudah diatur.
+
+---------------------------------------------------------------------
+5. SENJATA (SETIAP SENJATA UNIK)
+---------------------------------------------------------------------
+Sediakan senjata berikut sebagai data konfigurasi (file /shared/weapons.ts) sehingga mudah ditambah atau diubah di kemudian hari (properti: id, nama, ikon, damage, cooldown, jarak lempar, kecepatan proyektil, radius efek, durasi efek, deskripsi):
+
+1) BOM
+- Dilempar dengan lintasan melengkung. BEGITU mendarat/mengenai sesuatu LANGSUNG MELEDAK dengan efek ledakan blocky (partikel kotak oranye, guncangan kamera ringan, suara ledakan lucu).
+- Damage area (radius sedang). Pemain dalam radius terkena damage dan terdorong sedikit (knockback ringan).
+
+2) ES
+- Proyektil bola/kristal es. Bila mengenai pemain, pemain terkena BEKU: terselimuti blok es biru, TIDAK BISA bergerak dan TIDAK BISA menyerang selama sekitar 2-3 detik (durasi konfigurasi), lalu es pecah dengan efek partikel. Damage kecil.
+- Pemain yang sedang beku tidak bisa dibekukan lagi selama 3 detik setelah es pecah (agar tidak terkunci terus-menerus).
+
+3) API
+- Proyektil bola api. Bila mengenai pemain, pemain TERBAKAR: efek api blocky di tubuh dan damage berkala (misalnya setiap 1 detik selama 3 detik). Api juga meninggalkan genangan api kecil di tanah yang menyala beberapa detik dan membakar siapa saja yang berjalan di atasnya.
+- Pemain yang terbakar tidak kehilangan kontrol (tetap bisa bergerak).
+
+4) BATU
+- Proyektil batu bergerak lurus dan cepat. Bila mengenai DINDING/RINTANGAN atau dinding arena, batu MEMANTUL SATU KALI dengan sudut pantul yang benar (refleksi vektor terhadap normal permukaan), lalu bila menyentuh dinding lagi atau mendarat batu menghilang. Bila mengenai pemain (sebelum atau sesudah memantul), pemain terkena damage sedang dan sedikit terpental.
+- Pantulan dihitung oleh SERVER agar sama di semua klien.
+
+5) (Tambahan opsional agar menarik, tetap hanya satu efek unik per senjata) PETIR, LUMPUR (memperlambat), atau BUNGA RACUN. Beri tanda jelas bila ditambahkan. Struktur data harus memudahkan penambahan senjata baru.
+
+Aturan senjata:
+- Pemain hanya memegang SATU senjata pada satu waktu, dipilih di awal (Layar 3).
+- Keseimbangan: setiap senjata punya kelebihan dan kekurangan (bom: damage besar tapi cooldown panjang; es: damage kecil tapi mengunci; api: damage berkala; batu: cepat dan bisa memantul). Atur angka dalam konfigurasi.
+- Tampilkan ikon efek status di atas kepala pemain (beku, terbakar) dengan jelas dan ramah anak.
+
+---------------------------------------------------------------------
+6. NYAWA & MENU POTION (INTI EDUKASI)
+---------------------------------------------------------------------
+NYAWA:
+- Setiap pemain baru mulai dengan 2 NYAWA (ditampilkan sebagai 2 ikon hati/potion di HUD).
+- Setiap kali terkena damage sampai HP arena habis, pemain "kalah": kehilangan 1 nyawa, lalu muncul kembali di titik lahir (selama nyawa masih tersisa). HP dalam satu nyawa: 100 poin (konfigurasi), pulih tidak otomatis, tetapi muncul kembali dengan HP penuh.
+- Bila nyawa menjadi 0: pemain TIDAK dapat bertarung. Layar menampilkan popup ramah "Nyawa kamu habis! Isi potion dulu yuk!" dan satu-satunya tindakan yang tersedia adalah membuka MENU POTION (dan opsi keluar ke beranda). Pemain tetap bisa menonton arena (mode penonton) saat mengisi.
+- Nyawa maksimal tetap 2 (tidak bisa ditimbun lebih dari 2). Bila nyawa sudah penuh, menu potion menampilkan "Nyawa sudah penuh".
+
+MENU POTION:
+- Menampilkan labu potion besar dengan animasi gelembung dan tombol "Isi Potion". Tiap kali ditekan, muncul SATU soal acak dari bank soal.
+- Aturan: 1 soal benar = +1 nyawa. Soal salah = tidak menambah nyawa; tampilkan jawaban benar dan pembahasan singkat (bila ada), lalu beri soal baru. Beri jeda singkat (misalnya 2 detik) setelah jawaban salah agar anak membaca pembahasan.
+- Soal acak tanpa pengulangan sebisa mungkin (soal yang baru saja keluar tidak diulang sampai semua soal habis dipakai, simpan riwayat per perangkat).
+- Proses validasi jawaban dilakukan di SERVER. Kunci jawaban tidak boleh dikirim ke klien sebelum anak menjawab, sehingga tidak bisa diintip lewat inspeksi browser. Klien menerima soal dan pilihan jawaban, mengirim pilihan, dan server membalas benar/salah.
+- Pemberian nyawa HARUS tersimpan segera di server dan tetap ada walau halaman di-refresh.
+- Beri efek perayaan lucu setiap jawaban benar (potion terisi, hati bertambah, konfeti blocky, suara ceria).
+
+PERSISTENSI:
+- Seluruh status nyawa terhubung ke ID perangkat (lihat bagian 2). Jika anak keluar game saat nyawa 0 lalu masuk lagi, dia tetap harus mengisi potion dulu sebelum bisa masuk arena sebagai pemain aktif.
+- Sebelum masuk arena, klien meminta status dari server; bila nyawa 0, arahkan langsung ke menu potion.
+
+---------------------------------------------------------------------
+7. GANTI SENJATA (BUTUH 3 SOAL)
+---------------------------------------------------------------------
+- Di HUD ada tombol "Ganti Senjata". Saat ditekan, tampilkan daftar senjata dan pilihan senjata baru.
+- Setelah memilih senjata baru, pemain WAJIB menjawab 3 SOAL dengan benar untuk mengganti. Tiga soal diberikan berurutan, kemajuan ditampilkan (misalnya "Benar 1 dari 3"). Setiap jawaban salah tidak mengurangi progres tetapi menampilkan pembahasan lalu soal baru; progres 3 benar HARUS dicapai (tidak harus berturut-turut). Pemain bisa membatalkan kapan saja dan tetap memakai senjata lama.
+- Setelah 3 soal benar, senjata berganti dan disimpan di server. Validasi di server (sama seperti potion).
+- Pergantian senjata hanya bisa dilakukan saat tidak sedang beku/terbakar/menerima damage dalam 3 detik terakhir (agar tidak dipakai kabur dari pertarungan).
+
+---------------------------------------------------------------------
+8. BANK SOAL (DISIAPKAN OLEH SAYA)
+---------------------------------------------------------------------
+- Soal akan ditambahkan oleh saya lewat file JSON, bukan lewat menu di dalam game. Letakkan di:
+   /server/data/questions.json
+- Format yang wajib didukung:
+  {
+    "pengaturan": { "acakSoal": true },
+    "soal": [
+      {
+        "id": 1,
+        "kategori": "Umum",
+        "pertanyaan": "Contoh pertanyaan?",
+        "pilihan": ["A. ...", "B. ...", "C. ...", "D. ..."],
+        "jawaban": "B",
+        "gambar": "",
+        "pembahasan": "Opsional: penjelasan singkat jawaban."
+      }
+    ]
+  }
+- Jumlah soal bebas (bisa puluhan sampai ratusan). Validasi saat server menyala: id unik, jawaban sesuai salah satu pilihan, pertanyaan tidak kosong. Bila ada yang tidak valid, tulis log error yang jelas (misalnya "Soal id 12 tidak punya kunci jawaban") dan jangan memakai soal tersebut.
+- Sertakan SATU file contoh /server/data/questions.json berisi minimal 30 soal dummy generik dan file TEMPLATE-SOAL.json agar game langsung bisa dicoba.
+- Pilihan jawaban diacak urutannya setiap kali soal ditampilkan (klien menampilkan teks pilihan acak, server memvalidasi berdasarkan isi pilihan, bukan hanya huruf).
+- Jangan membuat menu tambah atau edit soal di dalam game.
+
+---------------------------------------------------------------------
+9. HUD & TAMPILAN
+---------------------------------------------------------------------
+- Pojok kiri atas: ikon nyawa (2 hati/potion), bar HP, nama panggilan.
+- Pojok kanan atas: minimap, ping (ms), jumlah pemain di arena.
+- Bawah kiri: joystick. Bawah kanan: tombol SERANG (dengan cooldown), tombol kecil "Potion" dan "Ganti Senjata".
+- Papan peringkat kecil (top 5 berdasarkan jumlah kemenangan/ kill dalam sesi), dapat dilipat.
+- Efek umpan balik: angka damage melayang, tanda "BEKU!", "TERBAKAR!", getaran halus layar saat kena serangan, suara yang lucu dan ceria. Tidak ada elemen yang menakutkan.
+- Musik latar ceria bergaya chiptune (dibuat prosedural) dengan pengatur volume dan tombol mute.
+- Tidak ada chat teks bebas (aman untuk anak). Komunikasi hanya lewat emoji/ekspresi cepat bawaan (misalnya 6 emoji) yang ditampilkan di atas kepala karakter.
+- Dukungan layar HP orientasi landscape (utama); beri petunjuk memutar layar bila portrait. Antarmuka responsif untuk HP kecil sampai layar besar.
+
+---------------------------------------------------------------------
+10. KEAMANAN & ANTI-CURANG (RINGKAS)
+---------------------------------------------------------------------
+- Server-authoritative: posisi, damage, nyawa, senjata, dan jawaban soal divalidasi di server. Klien tidak boleh menentukan hasil sendiri.
+- Batasi kecepatan (rate limit) pesan per pemain, validasi kecepatan gerak, dan cooldown senjata di server.
+- Batas percobaan jawaban cepat (misalnya satu jawaban per 1,5 detik) agar tidak ditebak membabi buta.
+- Jangan mengumpulkan data pribadi anak (hanya nama panggilan dan ID perangkat acak). Sertakan catatan privasi singkat di halaman beranda dan README.
+
+---------------------------------------------------------------------
+11. STRUKTUR PROYEK YANG DIHARAPKAN
+---------------------------------------------------------------------
+/client      (React + R3F + UI: layar, HUD, kontrol sentuh, rendering 3D, prediksi dan interpolasi)
+/server      (Colyseus: ruangan arena, simulasi fisika sederhana, senjata, nyawa, validasi soal)
+  /data      (questions.json)
+/shared      (tipe data bersama, konfigurasi senjata, konstanta arena)
+README.md, .env.example (client dan server), vercel.json (client), Dockerfile (server), package.json
+
+Sertakan unit test sederhana (Vitest) untuk: pantulan batu (refleksi vektor), aturan nyawa (kurangi, isi, batas maksimal 2), validasi jawaban potion, dan syarat 3 soal untuk ganti senjata.
+
+---------------------------------------------------------------------
+12. HASIL AKHIR YANG DIMINTA
+---------------------------------------------------------------------
+1. Kode lengkap client dan server yang dapat dijalankan lokal (npm run dev untuk keduanya) dan siap di-push ke GitHub, tanpa error.
+2. Game langsung bisa dicoba dengan soal dummy: pilih karakter, pilih senjata, langsung masuk arena, saling serang, kehilangan nyawa, isi potion lewat soal, ganti senjata dengan 3 soal.
+3. Semua fitur di atas berfungsi: 2 nyawa, potion 1 soal = 1 nyawa, nyawa tersimpan per perangkat (tetap 0 walau refresh/masuk lagi), 4 senjata unik (bom meledak langsung, es membekukan, api membakar, batu memantul sekali), jalan dan serang saja, arena luas, karakter beragam, tanpa login, gerakan luwes dengan prediksi klien dan interpolasi.
+4. Setelah selesai, jelaskan singkat di akhir: (a) cara menambah soal lewat file JSON, (b) cara menjalankan lokal, (c) cara deploy client ke Vercel dan server ke Railway/Render/Fly.io, (d) cara mengatur angka keseimbangan senjata.
+
+Bila ada bagian yang ambigu, pilih solusi paling sederhana yang tetap memenuhi tujuan di atas dan catat asumsinya di README. Prioritaskan kestabilan koneksi, kelancaran gerakan, keamanan anak, dan kemudahan saya mengisi soal.
