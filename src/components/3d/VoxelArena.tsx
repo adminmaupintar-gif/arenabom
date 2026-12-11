@@ -914,23 +914,58 @@ export const VoxelArena: React.FC<VoxelArenaProps> = ({ firePuddles, explosions 
         </group>
       ))}
 
-      {/* 7. GENANGAN API */}
-      {firePuddles.map((puddle) => (
-        <group key={puddle.id} position={[puddle.x, 0.1, puddle.z]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[puddle.radius, 20]} />
-            <meshBasicMaterial color="#ef4444" transparent opacity={0.68} />
-          </mesh>
-          <mesh position={[0, 0.4, 0]} rotation={[0.2, 0.4, 0]}>
-            <octahedronGeometry args={[0.5, 0]} />
-            <meshStandardMaterial color="#f97316" emissive="#eab308" emissiveIntensity={1} />
-          </mesh>
-          <mesh position={[0.7, 0.3, -0.5]}>
-            <boxGeometry args={[0.3, 0.55, 0.3]} />
-            <meshStandardMaterial color="#facc15" emissive="#f97316" emissiveIntensity={0.9} />
-          </mesh>
-        </group>
-      ))}
+      {/* 7. GENANGAN API & LUMPUR HISAP */}
+      {firePuddles.map((puddle) => {
+        if (puddle.puddleType === 'mud') {
+          return (
+            <group key={puddle.id} position={[puddle.x, 0.08, puddle.z]}>
+              {/* Rawa Lumpur Hisap Cokelat Berlapis */}
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[puddle.radius, 24]} />
+                <meshStandardMaterial color="#713f12" roughness={0.65} transparent opacity={0.88} />
+              </mesh>
+              <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[puddle.radius * 0.66, 20]} />
+                <meshStandardMaterial color="#451a03" roughness={0.5} />
+              </mesh>
+              <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[puddle.radius * 0.78, puddle.radius * 0.92, 24]} />
+                <meshBasicMaterial color="#a16207" transparent opacity={0.75} side={THREE.DoubleSide} />
+              </mesh>
+              {/* Gelembung Lumpur Hisap */}
+              <mesh position={[0.6, 0.18, 0.4]}>
+                <sphereGeometry args={[0.26, 8, 8]} />
+                <meshStandardMaterial color="#854d0e" roughness={0.35} />
+              </mesh>
+              <mesh position={[-0.75, 0.14, -0.5]}>
+                <sphereGeometry args={[0.22, 8, 8]} />
+                <meshStandardMaterial color="#92400e" roughness={0.35} />
+              </mesh>
+              <mesh position={[0.1, 0.22, -0.8]}>
+                <sphereGeometry args={[0.18, 8, 8]} />
+                <meshStandardMaterial color="#a16207" roughness={0.3} />
+              </mesh>
+            </group>
+          );
+        }
+
+        return (
+          <group key={puddle.id} position={[puddle.x, 0.1, puddle.z]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[puddle.radius, 20]} />
+              <meshBasicMaterial color="#ef4444" transparent opacity={0.68} />
+            </mesh>
+            <mesh position={[0, 0.4, 0]} rotation={[0.2, 0.4, 0]}>
+              <octahedronGeometry args={[0.5, 0]} />
+              <meshStandardMaterial color="#f97316" emissive="#eab308" emissiveIntensity={1} />
+            </mesh>
+            <mesh position={[0.7, 0.3, -0.5]}>
+              <boxGeometry args={[0.3, 0.55, 0.3]} />
+              <meshStandardMaterial color="#facc15" emissive="#f97316" emissiveIntensity={0.9} />
+            </mesh>
+          </group>
+        );
+      })}
 
       {/* 8. EFEK LEDAKAN / PANTULAN */}
       {explosions.map((fx) => {

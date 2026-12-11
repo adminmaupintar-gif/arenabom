@@ -11,18 +11,29 @@ export const ARENA_BOUNDS = {
 
 export const GAME_CONSTANTS = {
   PLAYER_SPEED: 13.5,
-  PLAYER_SLOW_SPEED: 6.75, // Saat terkena efek lumpur
+  PLAYER_SLOW_SPEED: 6.5, // Saat terkena efek lumpur / lumpur hisap
   PLAYER_RADIUS: 1.1,
-  RESPAWN_SHIELD_SECONDS: 3.0,
+  RESPAWN_SHIELD_SECONDS: 2.0,
   FREEZE_IMMUNITY_SECONDS: 3.0,
   GRASS_REVEAL_SECONDS: 1.4,
   GRASS_PROXIMITY_DETECT: 6.0,
   MAX_LIVES: 2,
   STARTING_LIVES: 2,
   MAX_HP: 100,
+  BURN_MIN_HP_FLOOR: 20, // Bakar bola api menurunkan HP sampai batas 20
+  MUD_PUDDLE_DURATION_MS: 6000,
+  MUD_PUDDLE_RADIUS: 3.5,
+  MUD_PUDDLE_DAMAGE: 4,
+  MUD_PUDDLE_TICK_MS: 800,
+  FIRE_PUDDLE_DURATION_MS: 4500,
+  FIRE_PUDDLE_RADIUS: 2.6,
+  PROJECTILE_OBSTACLE_RADIUS: 0.65,
+  PROJECTILE_HIT_RADIUS_BONUS: 0.95, // Ukuran proyektil lebih besar agar mudah mengenai musuh
   WEAPON_SWAP_QUESTIONS_REQUIRED: 3,
   POTION_RECOVERY_LIVES: 1,
-  MAX_PLAYERS_PER_ROOM: 40,
+  MAX_PLAYERS_PER_ROOM: 20,
+  PUBLIC_MIN_TOTAL_ACTORS: 5, // 1 pemain = 4 bot; tiap pemain baru menggantikan 1 bot sampai 0 bot
+  PRIVATE_BOT_COUNT: 1, // Room kode unik hanya berisi pemain yang bergabung + 1 bot
   MIN_BOTS: 4,
   STONE_MAX_BOUNCES: 3,
 };

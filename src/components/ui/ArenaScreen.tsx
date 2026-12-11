@@ -32,11 +32,11 @@ interface ArenaScreenProps {
 
 const TIPS = [
   '💡 Tips: Batu Pantul dapat memantul hingga 3 kali di dinding tebing untuk mengejutkan lawan di tikungan!',
+  '💡 Tips: Lumpur Hisap pecah menjadi rawa di tanah yang melambatkan & menguras HP siapa pun yang menginjaknya!',
   '💡 Tips: Gunakan jalur bobolan tengah & semak rumput tinggi untuk bersembunyi dan memotong jalur lawan!',
-  '💡 Tips: Kristal Es membekukan lawan selama 2.5 detik, gunakan kesempatan ini!',
   '💡 Tips: Bila nyawa habis, kamu bisa menonton dulu atau jawab 1 soal IPA Gaya & Usaha untuk hidup lagi!',
   '💡 Tips: Jawab 3 soal IPA Gaya & Usaha untuk membuka senjata baru di menu Ganti Senjata!',
-  '💡 Tips: Setelah muncul kembali di arena, kamu kebal selama 3 detik!',
+  '💡 Tips: Setelah masuk atau hidup kembali, kamu kebal 2 detik yang baru dihitung setelah kamu mulai bergerak!',
 ];
 
 export const ArenaScreen: React.FC<ArenaScreenProps> = ({
@@ -157,6 +157,7 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         colorVariant,
         selectedWeapon,
         roomId: roomMode === 'public' ? undefined : roomId,
+        isPrivate: roomMode !== 'public',
       })
       .then((success) => {
         if (!mounted) return;

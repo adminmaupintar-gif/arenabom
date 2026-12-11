@@ -190,3 +190,101 @@ describe('5. Sistem Rumput Bersembunyi & Kode Room Unik', () => {
     }
   });
 });
+
+describe('6. Mekanik Senjata Menggelinding, Efek Lumpur, dan Kecepatan vs Pemain', () => {
+  it('semua senjata menggelinding (bom, batu, lumpur, es, api) berjalan lebih lambat dari jalan pemain (< 13.5), sedangkan kilat/petir lebih cepat (> 13.5)', () => {
+    const playerSpeed = GAME_CONSTANTS.PLAYER_SPEED; // 13.5
+    expect(playerSpeed).toBe(13.5);
+
+    // Senjata lambat & besar (bisa dihindari, menggelinding)
+    expect(WEAPONS.bom.kecepatan).toBeLessThan(playerSpeed);
+    expect(WEAPONS.batu.kecepatan).toBeLessThan(playerSpeed);
+    expect(WEAPONS.lumpur.kecepatan).toBeLessThan(playerSpeed);
+    expect(WEAPONS.es.kecepatan).toBeLessThan(playerSpeed);
+    expect(WEAPONS.api.kecepatan).toBeLessThan(playerSpeed);
+
+    // Senjata kilat/petir cepat
+    expect(WEAPONS.petir.kecepatan).toBeGreaterThan(playerSpeed);
+    expect(WEAPONS.petir.kecepatan).toBe(19.5);
+  });
+
+  it('senjata bom memiliki ledakan area luas (radius >= 6.0) dan damage seimbang (24)', () => {
+    expect(WEAPONS.bom.radiusEfek).toBe(6.2);
+    expect(WEAPONS.bom.damage).toBe(24);
+  });
+
+  it('senjata lumpur menciptakan kubangan lumpur hisap dengan efek slow dan pengurangan nyawa', () => {
+    expect(GAME_CONSTANTS.MUD_PUDDLE_DURATION_MS).toBe(6000);
+    expect(GAME_CONSTANTS.MUD_PUDDLE_RADIUS).toBe(3.5);
+    expect(GAME_CONSTANTS.MUD_PUDDLE_DAMAGE).toBe(4);
+    expect(GAME_CONSTANTS.MUD_PUDDLE_TICK_MS).toBe(800);
+    expect(WEAPONS.lumpur.deskripsi).toContain('lumpur hisap');
+  });
+
+  it('senjata api membakar sampai batas darah tertentu (floor 20 HP)', () => {
+    expect(GAME_CONSTANTS.BURN_MIN_HP_FLOOR).toBe(20);
+    expect(WEAPONS.api.deskripsi).toContain('20 HP');
+  });
+});
+
+describe('7. Konfigurasi Bot Dinamis, Kapasitas 20 Pemain, dan Shield 2 Detik Setelah Gerak', () => {
+  it('kapasitas maksimal ruang dibatasi tepat 20 pemain untuk mencegah lag', () => {
+    expect(GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM).toBe(20);
+  });
+
+  it('durasi shield awal / respawn adalah tepat 2.0 detik', () => {
+    expect(GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS).toBe(2.0);
+  });
+
+  it('ruang privat hanya memiliki tepat 1 bot sebagai lawan tanding awal', () => {
+    expect(GAME_CONSTANTS.PRIVATE_BOT_COUNT).toBe(1);
+  });
+
+  it('arena publik menargetkan minimal 5 aktor dan bot berkurang dinamis seiring bergabungnya pemain asli', () => {
+    expect(GAME_CONSTANTS.PUBLIC_MIN_TOTAL_ACTORS).toBe(5);
+
+    // Simulasi formula penghitungan bot publik:
+    // targetBots = Math.max(0, PUBLIC_MIN_TOTAL_ACTORS - humanCount)
+    const computePublicBots = (humans: number) => Math.max(0, GAME_CONSTANTS.PUBLIC_MIN_TOTAL_ACTORS - humans);
+
+    expect(computePublicBots(0)).toBe(5); // saat sepi ada bot
+    expect(computePublicBots(1)).toBe(4); // 1 pemain + 4 bot
+    expect(computePublicBots(2)).toBe(3); // 2 pemain + 3 bot
+    expect(computePublicBots(4)).toBe(1); // 4 pemain + 1 bot
+    expect(computePublicBots(5)).toBe(0); // 5 atau lebih pemain asli -> 0 bot
+    expect(computePublicBots(12)).toBe(0); // banyak orang koin/join -> bot hilang total diganti orang asli
+  });
+
+  it('shield kebal 2 detik tidak berkurang saat diam dan baru berkurang setelah berpindah posisi', () => {
+    let shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS;
+    let shieldActivated = false;
+    const spawnX = 0;
+    const spawnZ = 0;
+
+    // Pemain masih diam di titik spawn
+    let playerX = 0;
+    let playerZ = 0;
+    let vx = 0;
+    let vz = 0;
+    const dt = 0.5;
+
+    // Tick 1: diam
+    const moved = Math.hypot(vx, vz) > 0.2 || Math.hypot(playerX - spawnX, playerZ - spawnZ) > 0.25;
+    if (moved) shieldActivated = true;
+    if (shieldActivated) shieldTimer -= dt;
+
+    expect(shieldActivated).toBe(false);
+    expect(shieldTimer).toBe(2.0); // Tetap utuh 2 detik!
+
+    // Tick 2: mulai berjalan
+    vx = 5;
+    playerX += vx * dt;
+    const movedNow = Math.hypot(vx, vz) > 0.2 || Math.hypot(playerX - spawnX, playerZ - spawnZ) > 0.25;
+    if (movedNow) shieldActivated = true;
+    if (shieldActivated) shieldTimer -= dt;
+
+    expect(shieldActivated).toBe(true);
+    expect(shieldTimer).toBeCloseTo(1.5); // Mulai berkurang setelah bergerak!
+  });
+});
+

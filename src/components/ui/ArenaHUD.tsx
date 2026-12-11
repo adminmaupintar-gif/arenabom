@@ -235,6 +235,39 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
             </div>
           </div>
 
+          {/* Indikator Kebal 2 Detik Setelah Gerak */}
+          {localPlayer?.isShielded && !isSpectating && (
+            <div className="inline-flex items-center gap-1.5 bg-sky-950/90 border-2 border-sky-400 text-sky-200 px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-lg">
+              <span>🛡️</span>
+              <span>
+                {localPlayer.shieldActivated
+                  ? `Kebal ${Math.max(0.1, localPlayer.shieldTimer).toFixed(1)}d`
+                  : 'Kebal 2d (mulai saat gerak)'}
+              </span>
+            </div>
+          )}
+
+          {/* Indikator Efek Status (Lumpur Hisap / Terbakar / Beku) */}
+          {localPlayer && localPlayer.statusEffect !== 'none' && !isSpectating && (
+            <div
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-lg border-2 ${
+                localPlayer.statusEffect === 'frozen'
+                  ? 'bg-cyan-950/90 border-cyan-400 text-cyan-200'
+                  : localPlayer.statusEffect === 'burning'
+                  ? 'bg-orange-950/90 border-orange-400 text-orange-200'
+                  : 'bg-amber-950/90 border-amber-600 text-amber-200'
+              }`}
+            >
+              <span>
+                {localPlayer.statusEffect === 'frozen'
+                  ? '❄️ Membeku!'
+                  : localPlayer.statusEffect === 'burning'
+                  ? '🔥 Terbakar (hingga 20 HP)'
+                  : '🫧 Terkena Lumpur Hisap!'}
+              </span>
+            </div>
+          )}
+
           {/* Indikator Stealth Bersembunyi di Rumput */}
           {localPlayer?.isHiddenInGrass && !isSpectating && (
             <div className="inline-flex items-center gap-1.5 bg-emerald-900/90 border-2 border-emerald-400 text-emerald-200 px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-lg animate-pulse">

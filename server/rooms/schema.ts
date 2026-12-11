@@ -19,6 +19,7 @@ export const PlayerSchema = schema({
   statusEffectTimer: t.float32().default(0),
   isShielded: t.boolean().default(false),
   shieldTimer: t.float32().default(0),
+  shieldActivated: t.boolean().default(false),
   isHiddenInGrass: t.boolean().default(false),
   isDead: t.boolean().default(false),
   kills: t.uint16().default(0),
@@ -55,6 +56,8 @@ export const FirePuddleSchema = schema({
   z: t.float32(),
   radius: t.float32().default(2.5),
   expiresAt: t.float64().default(0),
+  puddleType: t.string().default('fire'),
+  ownerId: t.string().default(''),
 }, 'FirePuddleSchema');
 
 export type FirePuddleSchemaType = typeof FirePuddleSchema['~type'];

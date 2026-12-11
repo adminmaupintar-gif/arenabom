@@ -32,9 +32,12 @@ interface JoinOptions {
 interface PlayerCooldown {
   lastAttackTime: number;
   lastBurnTickTime: number;
+  lastMudTickTime: number;
   freezeImmunityTimer: number;
   grassRevealUntil: number;
   lastInputAt: number;
+  spawnX: number;
+  spawnZ: number;
 }
 
 export class ArenaRoom extends Room<any> {
@@ -111,12 +114,8 @@ export class ArenaRoom extends Room<any> {
       this.gracefulLeaves.add(client.sessionId);
     });
 
-    // Spawn bot pembantu agar arena selalu seru saat dicoba
-    if (GAME_CONSTANTS.MIN_BOTS > 0) {
-      for (let i = 0; i < GAME_CONSTANTS.MIN_BOTS; i++) {
-        this.spawnBot();
-      }
-    }
+    // Sinkronkan jumlah bot awal sesuai tipe room (Privat = 1 bot, Publik = dinamis hingga 4 bot)
+    this.syncBotsForRoom();
 
     console.log(
       `[ArenaRoom] Ruangan dibuat ID=${this.roomId} Kode=${this.roomCode} Privat=${this.isPrivateRoom}`
@@ -167,21 +166,30 @@ export class ArenaRoom extends Room<any> {
       player.hp = 0;
       player.isDead = true;
       player.isShielded = false;
+      player.shieldTimer = 0;
+      player.shieldActivated = false;
     } else {
       player.hp = GAME_CONSTANTS.MAX_HP;
       player.isDead = false;
       player.isShielded = true;
-      player.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS; // 3 detik kebal
+      player.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS; // 2 detik kebal setelah mulai gerak
+      player.shieldActivated = false;
     }
 
     this.state.players.set(client.sessionId, player);
     this.playerCooldowns.set(client.sessionId, {
       lastAttackTime: 0,
       lastBurnTickTime: 0,
+      lastMudTickTime: 0,
       freezeImmunityTimer: 0,
       grassRevealUntil: 0,
       lastInputAt: Date.now(),
+      spawnX: spawn.x,
+      spawnZ: spawn.z,
     });
+
+    // Sesuaikan jumlah bot: di arena publik, pemain asli menggantikan bot!
+    this.syncBotsForRoom();
 
     console.log(
       `[ArenaRoom] Pemain bergabung: ${player.name} (${client.sessionId}) di ${this.roomCode}, Nyawa: ${player.lives}`
@@ -210,6 +218,7 @@ export class ArenaRoom extends Room<any> {
       playerStorage.setLives(player.deviceId, player.lives);
       this.state.players.delete(client.sessionId);
       this.playerCooldowns.delete(client.sessionId);
+      this.syncBotsForRoom();
       console.log(`[ArenaRoom] Pemain keluar: ${player.name}`);
     }
   }
@@ -238,9 +247,12 @@ export class ArenaRoom extends Room<any> {
     const cooldownData = this.playerCooldowns.get(sessionId) || {
       lastAttackTime: 0,
       lastBurnTickTime: 0,
+      lastMudTickTime: 0,
       freezeImmunityTimer: 0,
       grassRevealUntil: 0,
       lastInputAt: now,
+      spawnX: player.x,
+      spawnZ: player.z,
     };
     cooldownData.lastInputAt = now;
     if (typeof input.seq === 'number' && input.seq > player.lastProcessedSeq) {
@@ -267,6 +279,9 @@ export class ArenaRoom extends Room<any> {
       player.vx = normX * speed;
       player.vz = normZ * speed;
       player.rotation = hasValidAim ? rawAim : Math.atan2(normX, normZ);
+      if (player.isShielded && !player.shieldActivated) {
+        player.shieldActivated = true;
+      }
     } else {
       player.vx = 0;
       player.vz = 0;
@@ -316,8 +331,8 @@ export class ArenaRoom extends Room<any> {
 
     // Bom dilempar dengan lintasan melengkung parabola (vy awal positif)
     if (weaponType === 'bom') {
-      proj.vy = 8.5;
-      proj.lifetime = 2.2;
+      proj.vy = 9.2;
+      proj.lifetime = 2.6;
     } else {
       proj.vy = 0;
       proj.lifetime = weapon.jarakMaksimal / weapon.kecepatan;
@@ -343,17 +358,30 @@ export class ArenaRoom extends Room<any> {
         if (player.emojiTimer <= 0) player.activeEmoji = '';
       }
 
-      // Update timer kebal (shield)
+      const cooldownData = this.playerCooldowns.get(sessionId);
+
+      // Update timer kebal (shield): hitungan mundur 2 detik BARU dimulai setelah pemain bergerak atau berpindah tempat!
       if (player.isShielded) {
-        player.shieldTimer -= dt;
-        if (player.shieldTimer <= 0) {
-          player.isShielded = false;
-          player.shieldTimer = 0;
+        if (!player.shieldActivated) {
+          const movedFromSpawn = cooldownData
+            ? distance2D(player.x, player.z, cooldownData.spawnX, cooldownData.spawnZ) > 0.25
+            : false;
+          const isMovingNow = Math.hypot(player.vx, player.vz) > 0.2;
+          if (movedFromSpawn || isMovingNow) {
+            player.shieldActivated = true;
+          }
+        }
+        if (player.shieldActivated) {
+          player.shieldTimer -= dt;
+          if (player.shieldTimer <= 0) {
+            player.isShielded = false;
+            player.shieldTimer = 0;
+            player.shieldActivated = false;
+          }
         }
       }
 
       // Update efek status (beku, terbakar, lumpur)
-      const cooldownData = this.playerCooldowns.get(sessionId);
       if (cooldownData && cooldownData.freezeImmunityTimer > 0) {
         cooldownData.freezeImmunityTimer -= dt;
       }
@@ -361,11 +389,21 @@ export class ArenaRoom extends Room<any> {
       if (player.statusEffectTimer > 0) {
         player.statusEffectTimer -= dt;
 
-        // Efek bakar: damage berkala 8 HP setiap 1 detik
+        // Efek bakar: damage berkala sampai batas darah tertentu (20 HP)
         if (player.statusEffect === 'burning') {
-          if (cooldownData && now - cooldownData.lastBurnTickTime >= 1000) {
+          if (player.hp <= GAME_CONSTANTS.BURN_MIN_HP_FLOOR) {
+            player.statusEffect = 'none';
+            player.statusEffectTimer = 0;
+          } else if (cooldownData && now - cooldownData.lastBurnTickTime >= 1000) {
             cooldownData.lastBurnTickTime = now;
-            this.applyDamage(player, 8, 'api', null);
+            const burnDmg = Math.min(8, player.hp - GAME_CONSTANTS.BURN_MIN_HP_FLOOR);
+            if (burnDmg > 0) {
+              this.applyDamage(player, burnDmg, 'api', null);
+            }
+            if (player.hp <= GAME_CONSTANTS.BURN_MIN_HP_FLOOR) {
+              player.statusEffect = 'none';
+              player.statusEffectTimer = 0;
+            }
           }
         }
 
@@ -418,7 +456,7 @@ export class ArenaRoom extends Room<any> {
       }
     });
 
-    // 2. Update Genangan Api (Fire Puddles)
+    // 2. Update Genangan Api & Lumpur Hisap (Fire & Mud Puddles)
     const expiredPuddles: string[] = [];
     this.state.firePuddles.forEach((puddle: FirePuddleSchemaType, id: string) => {
       if (now > puddle.expiresAt) {
@@ -426,14 +464,31 @@ export class ArenaRoom extends Room<any> {
         return;
       }
 
-      // Bakar pemain yang menginjak genangan api
-      this.state.players.forEach((player: PlayerSchemaType) => {
-        if (!player.isDead && !player.isShielded) {
-          const dist = distance2D(player.x, player.z, puddle.x, puddle.z);
-          if (dist <= puddle.radius + GAME_CONSTANTS.PLAYER_RADIUS) {
-            if (player.statusEffect !== 'burning') {
+      this.state.players.forEach((player: PlayerSchemaType, pid: string) => {
+        if (player.isDead || player.isShielded) return;
+        if (puddle.ownerId && puddle.ownerId === pid) return;
+        const dist = distance2D(player.x, player.z, puddle.x, puddle.z);
+        if (dist <= puddle.radius + GAME_CONSTANTS.PLAYER_RADIUS) {
+          if (puddle.puddleType === 'mud') {
+            // Lumpur Hisap: memperlambat gerak & menguras sedikit nyawa (HP) berkala
+            if (player.statusEffect !== 'frozen') {
+              player.statusEffect = 'slowed';
+              player.statusEffectTimer = Math.max(player.statusEffectTimer, 1.0);
+            }
+            const cd = this.playerCooldowns.get(pid);
+            if (cd && now - cd.lastMudTickTime >= GAME_CONSTANTS.MUD_PUDDLE_TICK_MS) {
+              cd.lastMudTickTime = now;
+              this.applyDamage(player, GAME_CONSTANTS.MUD_PUDDLE_DAMAGE, 'lumpur', puddle.ownerId || null);
+            }
+          } else {
+            // Genangan Api: membakar sampai batas HP tertentu
+            if (
+              player.hp > GAME_CONSTANTS.BURN_MIN_HP_FLOOR &&
+              player.statusEffect !== 'frozen' &&
+              player.statusEffect !== 'burning'
+            ) {
               player.statusEffect = 'burning';
-              player.statusEffectTimer = 3.0;
+              player.statusEffectTimer = 3.5;
             }
           }
         }
@@ -460,7 +515,7 @@ export class ArenaRoom extends Room<any> {
 
       // Parabola untuk Bom
       if (proj.weaponType === 'bom') {
-        proj.vy -= 9.8 * 1.5 * dt; // Gravitasi
+        proj.vy -= 11.0 * dt; // Gravitasi agar melayang jelas & bisa dihindari
         proj.y += proj.vy * dt;
 
         // Bom menyentuh tanah -> MELEDAK LANGSUNG!
@@ -472,7 +527,7 @@ export class ArenaRoom extends Room<any> {
       }
 
       // Cek tabrakan proyektil dengan dinding dan rintangan arena
-      const col = checkArenaCollision(proj.x, proj.z, 0.4);
+      const col = checkArenaCollision(proj.x, proj.z, GAME_CONSTANTS.PROJECTILE_OBSTACLE_RADIUS);
       if (col.collided) {
         if (proj.weaponType === 'batu') {
           // Senjata BATU: MEMANTUL HINGGA 3 KALI saat mengenai tembok tebing/rintangan!
@@ -484,7 +539,7 @@ export class ArenaRoom extends Room<any> {
             proj.bounceCount = (proj.bounceCount || 0) + 1;
             proj.hasBounced = true;
             // Geser keluar dari permukaan dinding agar tidak menempel
-            const pushOut = Math.max(0.65, col.penetration + 0.55);
+            const pushOut = Math.max(0.7, col.penetration + 0.6);
             proj.x += col.normalX * pushOut;
             proj.z += col.normalZ * pushOut;
             this.broadcast('rock_bounce', {
@@ -504,17 +559,22 @@ export class ArenaRoom extends Room<any> {
           return;
         } else if (proj.weaponType === 'api') {
           // Api menabrak dinding -> ciptakan genangan api di titik benturan
-          this.createFirePuddle(proj.x, proj.z);
+          this.createPuddle('fire', proj.x, proj.z, proj.shooterId);
+          deadProjectiles.push(id);
+          return;
+        } else if (proj.weaponType === 'lumpur') {
+          // Lumpur menabrak dinding -> pecah menjadi genangan lumpur hisap
+          this.createPuddle('mud', proj.x, proj.z, proj.shooterId);
           deadProjectiles.push(id);
           return;
         } else {
-          // Kristal es / lumpur / petir menyentuh dinding -> hancur
+          // Kristal es / petir menyentuh dinding -> hancur
           deadProjectiles.push(id);
           return;
         }
       }
 
-      // Cek tabrakan proyektil dengan pemain lain
+      // Cek tabrakan proyektil dengan pemain lain (hitbox besar sesuai ukuran senjata)
       let hitPlayer = false;
       this.state.players.forEach((player: PlayerSchemaType, targetSessionId: string) => {
         if (hitPlayer) return;
@@ -522,7 +582,7 @@ export class ArenaRoom extends Room<any> {
         if (targetSessionId === proj.shooterId || player.isDead || player.isShielded) return;
 
         const dist = distance2D(proj.x, proj.z, player.x, player.z);
-        if (dist <= GAME_CONSTANTS.PLAYER_RADIUS + 0.5) {
+        if (dist <= GAME_CONSTANTS.PLAYER_RADIUS + GAME_CONSTANTS.PROJECTILE_HIT_RADIUS_BONUS) {
           hitPlayer = true;
           this.handleProjectileHitPlayer(proj, player, targetSessionId);
           deadProjectiles.push(id);
@@ -539,12 +599,14 @@ export class ArenaRoom extends Room<any> {
     if (proj.weaponType === 'bom') {
       this.explodeBomb(proj);
     } else if (proj.weaponType === 'api') {
-      this.createFirePuddle(proj.x, proj.z);
+      this.createPuddle('fire', proj.x, proj.z, proj.shooterId);
+    } else if (proj.weaponType === 'lumpur') {
+      this.createPuddle('mud', proj.x, proj.z, proj.shooterId);
     }
   }
 
   private explodeBomb(proj: ProjectileSchemaType) {
-    const radius = WEAPONS.bom.radiusEfek || 4.5;
+    const radius = WEAPONS.bom.radiusEfek || 6.2;
     const baseDamage = WEAPONS.bom.damage;
 
     // Siarkan efek ledakan blocky ke seluruh klien
@@ -554,21 +616,20 @@ export class ArenaRoom extends Room<any> {
       radius,
     });
 
-    // Damage area dan dorongan (knockback) ke semua pemain di dalam radius
+    // Damage area lebih kecil namun jangkauan luas & dorongan (knockback) aman dari tembok
     this.state.players.forEach((player: PlayerSchemaType) => {
       if (player.isDead || player.isShielded) return;
       const dist = distance2D(proj.x, proj.z, player.x, player.z);
       if (dist <= radius) {
-        // Damage mengecil sedikit di tepi
-        const factor = 1 - (dist / radius) * 0.4;
+        const factor = 1 - (dist / radius) * 0.35;
         const damage = Math.round(baseDamage * factor);
 
-        // Knockback ringan
         if (dist > 0.1) {
-          const kx = ((player.x - proj.x) / dist) * 3.5;
-          const kz = ((player.z - proj.z) / dist) * 3.5;
-          player.x += kx;
-          player.z += kz;
+          const knockX = player.x + ((player.x - proj.x) / dist) * 3.2;
+          const knockZ = player.z + ((player.z - proj.z) / dist) * 3.2;
+          const kCol = checkArenaCollision(knockX, knockZ, GAME_CONSTANTS.PLAYER_RADIUS);
+          player.x = kCol.collided ? knockX + kCol.normalX * kCol.penetration : knockX;
+          player.z = kCol.collided ? knockZ + kCol.normalZ * kCol.penetration : knockZ;
         }
 
         this.applyDamage(player, damage, 'bom', proj.shooterId);
@@ -576,13 +637,20 @@ export class ArenaRoom extends Room<any> {
     });
   }
 
-  private createFirePuddle(x: number, z: number) {
+  private createPuddle(type: 'fire' | 'mud', x: number, z: number, ownerId: string) {
     const puddle = new FirePuddleSchema();
     puddle.id = `puddle_${this.puddleIdCounter++}`;
     puddle.x = x;
     puddle.z = z;
-    puddle.radius = 2.4;
-    puddle.expiresAt = Date.now() + 4000; // Menyala 4 detik di tanah
+    puddle.puddleType = type;
+    puddle.ownerId = ownerId || '';
+    puddle.radius =
+      type === 'mud' ? GAME_CONSTANTS.MUD_PUDDLE_RADIUS : GAME_CONSTANTS.FIRE_PUDDLE_RADIUS;
+    puddle.expiresAt =
+      Date.now() +
+      (type === 'mud'
+        ? GAME_CONSTANTS.MUD_PUDDLE_DURATION_MS
+        : GAME_CONSTANTS.FIRE_PUDDLE_DURATION_MS);
     this.state.firePuddles.set(puddle.id, puddle);
   }
 
@@ -592,6 +660,11 @@ export class ArenaRoom extends Room<any> {
     targetSessionId: string
   ) {
     const weapon = WEAPONS[proj.weaponType as WeaponType] || WEAPONS.bom;
+
+    if (proj.weaponType === 'bom') {
+      this.explodeBomb(proj);
+      return;
+    }
 
     // 1. Efek ES (Beku 2.5s jika target tidak kebal beku)
     if (proj.weaponType === 'es') {
@@ -607,22 +680,25 @@ export class ArenaRoom extends Room<any> {
       }
     }
 
-    // 2. Efek API (Terbakar 3s & buat genangan api)
+    // 2. Efek API (Terbakar hingga batas darah 20 HP & buat genangan api)
     if (proj.weaponType === 'api') {
-      target.statusEffect = 'burning';
-      target.statusEffectTimer = weapon.durasiEfek || 3.0;
-      this.createFirePuddle(target.x, target.z);
-      this.broadcast('status_effect', {
-        targetId: targetSessionId,
-        type: 'burning',
-        duration: target.statusEffectTimer,
-      });
+      if (target.hp - weapon.damage > GAME_CONSTANTS.BURN_MIN_HP_FLOOR) {
+        target.statusEffect = 'burning';
+        target.statusEffectTimer = weapon.durasiEfek || 4.0;
+        this.broadcast('status_effect', {
+          targetId: targetSessionId,
+          type: 'burning',
+          duration: target.statusEffectTimer,
+        });
+      }
+      this.createPuddle('fire', target.x, target.z, proj.shooterId);
     }
 
-    // 3. Efek LUMPUR (Memperlambat 3s)
+    // 3. Efek LUMPUR (Pecah di tanah menjadi lumpur hisap & memperlambat lawan)
     if (proj.weaponType === 'lumpur') {
       target.statusEffect = 'slowed';
-      target.statusEffectTimer = weapon.durasiEfek || 3.0;
+      target.statusEffectTimer = weapon.durasiEfek || 2.5;
+      this.createPuddle('mud', target.x, target.z, proj.shooterId);
       this.broadcast('status_effect', {
         targetId: targetSessionId,
         type: 'slowed',
@@ -630,12 +706,15 @@ export class ArenaRoom extends Room<any> {
       });
     }
 
-    // 4. Efek BATU (Knockback dorongan)
+    // 4. Efek BATU (Knockback dorongan aman dari tembok)
     if (proj.weaponType === 'batu') {
       const len = Math.hypot(proj.vx, proj.vz);
       if (len > 0.1) {
-        target.x += (proj.vx / len) * 3.0;
-        target.z += (proj.vz / len) * 3.0;
+        const knockX = target.x + (proj.vx / len) * 2.8;
+        const knockZ = target.z + (proj.vz / len) * 2.8;
+        const kCol = checkArenaCollision(knockX, knockZ, GAME_CONSTANTS.PLAYER_RADIUS);
+        target.x = kCol.collided ? knockX + kCol.normalX * kCol.penetration : knockX;
+        target.z = kCol.collided ? knockZ + kCol.normalZ * kCol.penetration : knockZ;
       }
     }
 
@@ -701,17 +780,25 @@ export class ArenaRoom extends Room<any> {
       livesRemaining: victim.lives,
     });
 
-    // Jika masih ada nyawa (> 0): respawn setelah 1.8 detik
+    // Jika masih ada nyawa (> 0): respawn setelah 1.8 detik dengan kebal 2 detik setelah gerak
     if (victim.lives > 0) {
       setTimeout(() => {
         if (!this.state.players.has(victim.id)) return;
         const spawn = this.getFarthestSpawnPoint();
         victim.x = spawn.x;
         victim.z = spawn.z;
+        victim.vx = 0;
+        victim.vz = 0;
         victim.hp = GAME_CONSTANTS.MAX_HP;
         victim.isDead = false;
         victim.isShielded = true;
         victim.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS;
+        victim.shieldActivated = false;
+        const cd = this.playerCooldowns.get(victim.id);
+        if (cd) {
+          cd.spawnX = spawn.x;
+          cd.spawnZ = spawn.z;
+        }
       }, 1800);
     } else {
       // Nyawa habis (0): tetap dalam mode penonton, beritahu klien untuk membuka menu Potion
@@ -721,6 +808,39 @@ export class ArenaRoom extends Room<any> {
           message: 'Nyawa kamu habis! Isi potion dulu yuk dengan menjawab kuis edukasi!',
         });
       }
+    }
+  }
+
+  /**
+   * Sinkronisasi jumlah bot sesuai jenis room:
+   * - Room Privat (kode unik): selalu tepat 1 bot + hanya pemain yang bergabung.
+   * - Arena Publik: mulai dengan 4 bot saat sepi, dan tiap pemain asli yang bergabung menggantikan bot hingga 0 bot!
+   */
+  public syncBotsForRoom() {
+    let humanCount = 0;
+    const botIds: string[] = [];
+
+    this.state.players.forEach((p: PlayerSchemaType, id: string) => {
+      if (p.isBot) botIds.push(id);
+      else humanCount += 1;
+    });
+
+    const targetBots = this.isPrivateRoom
+      ? GAME_CONSTANTS.PRIVATE_BOT_COUNT
+      : Math.min(4, Math.max(0, GAME_CONSTANTS.PUBLIC_MIN_TOTAL_ACTORS - humanCount));
+
+    while (botIds.length < targetBots) {
+      const id = this.spawnBot();
+      botIds.push(id);
+    }
+
+    while (botIds.length > targetBots) {
+      // Hapus bot yang mati terlebih dahulu agar tidak memotong pertarungan aktif
+      let removeIdx = botIds.findIndex((bid) => this.state.players.get(bid)?.isDead);
+      if (removeIdx === -1) removeIdx = botIds.length - 1;
+      const [removeId] = botIds.splice(removeIdx, 1);
+      this.state.players.delete(removeId);
+      this.playerCooldowns.delete(removeId);
     }
   }
 
@@ -754,9 +874,9 @@ export class ArenaRoom extends Room<any> {
   }
 
   // BOT AI sederhana untuk meramaikan arena
-  private spawnBot() {
+  private spawnBot(): string {
     const botId = `bot_${this.botIdCounter++}`;
-    const botWeapons: WeaponType[] = ['bom', 'es', 'api', 'batu'];
+    const botWeapons: WeaponType[] = ['bom', 'es', 'api', 'batu', 'lumpur', 'petir'];
     const botWeapon = botWeapons[Math.floor(Math.random() * botWeapons.length)];
     const spawn = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
 
@@ -782,15 +902,22 @@ export class ArenaRoom extends Room<any> {
     bot.ping = 15;
     bot.isBot = true;
     bot.isDead = false;
+    bot.isShielded = false;
+    bot.shieldTimer = 0;
+    bot.shieldActivated = false;
 
     this.state.players.set(botId, bot);
     this.playerCooldowns.set(botId, {
       lastAttackTime: Date.now() + Math.random() * 2000,
       lastBurnTickTime: 0,
+      lastMudTickTime: 0,
       freezeImmunityTimer: 0,
       grassRevealUntil: 0,
       lastInputAt: Date.now(),
+      spawnX: spawn.x,
+      spawnZ: spawn.z,
     });
+    return botId;
   }
 
   private updateBot(bot: PlayerSchemaType, botId: string, _dt: number) {
@@ -864,10 +991,18 @@ export class ArenaRoom extends Room<any> {
           const spawn = this.getFarthestSpawnPoint();
           player.x = spawn.x;
           player.z = spawn.z;
+          player.vx = 0;
+          player.vz = 0;
           player.hp = GAME_CONSTANTS.MAX_HP;
           player.isDead = false;
           player.isShielded = true;
           player.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS;
+          player.shieldActivated = false;
+          const cd = this.playerCooldowns.get(player.id);
+          if (cd) {
+            cd.spawnX = spawn.x;
+            cd.spawnZ = spawn.z;
+          }
           console.log(`[ArenaRoom] Pemain ${player.name} dihidupkan kembali setelah isi potion!`);
         }
       }

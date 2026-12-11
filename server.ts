@@ -354,8 +354,8 @@ async function bootstrap() {
     },
   });
 
-  // Daftarkan ruangan arena
-  gameServer.define('arena', ArenaRoom);
+  // Daftarkan ruangan arena (pisahkan matchmaking publik vs privat)
+  gameServer.define('arena', ArenaRoom).filterBy(['isPrivate']);
 
   // 4. Jalankan Colyseus + Express + Vite pada Port 3000
   await gameServer.listen(PORT, '0.0.0.0');

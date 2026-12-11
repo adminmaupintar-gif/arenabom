@@ -49,6 +49,7 @@ export interface JoinArenaOptions {
   colorVariant: number;
   selectedWeapon: WeaponType;
   roomId?: string;
+  isPrivate?: boolean;
 }
 
 interface LocalRoomRecord {
@@ -207,13 +208,14 @@ export class NetworkManager {
     if (
       !forceRefresh &&
       this.backendAvailableCache &&
-      Date.now() - this.backendAvailableCache.checkedAt < 45_000
+      this.backendAvailableCache.ok &&
+      Date.now() - this.backendAvailableCache.checkedAt < 30_000
     ) {
-      return this.backendAvailableCache.ok;
+      return true;
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 2200) : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
 
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/health`, {
@@ -429,7 +431,7 @@ export class NetworkManager {
         roomCode: matched.roomCode,
         hostName: matched.hostName,
         playerCount: 1,
-        maxPlayers: 40,
+        maxPlayers: GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM,
         isLocalMode: true,
       };
     }
@@ -441,7 +443,7 @@ export class NetworkManager {
       roomCode: createdLocal.roomCode,
       hostName: createdLocal.hostName,
       playerCount: 1,
-      maxPlayers: 40,
+      maxPlayers: GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM,
       isLocalMode: true,
     };
   }
@@ -557,6 +559,7 @@ export class NetworkManager {
       colorVariant: joinOptions.colorVariant,
       selectedWeapon: joinOptions.selectedWeapon,
       roomCode: this.roomCode,
+      isPrivate: Boolean(joinOptions.isPrivate || (joinOptions.roomId && joinOptions.roomId.startsWith('local_'))),
     });
 
     this.localPlayerId = this.localSimulator.localPlayerId;
@@ -597,26 +600,43 @@ export class NetworkManager {
 
       this.setStatus('connecting');
 
-      const { roomId, ...playerOptions } = joinOptions;
+      const { roomId, isPrivate: _isPriv, ...playerOptions } = joinOptions;
       const isExplicitLocalRoom = Boolean(roomId && roomId.startsWith('local_'));
-      const backendLive = isExplicitLocalRoom ? false : await this.checkBackendAvailable();
+      const backendLive = isExplicitLocalRoom ? false : await this.checkBackendAvailable(true);
 
       if (isExplicitLocalRoom || !backendLive) {
         return this.startLocalArenaFallback(joinOptions);
       }
 
-      try {
+      const tryConnectWs = async () => {
         if (roomId && roomId.trim() !== '') {
-          this.room = await this.client.joinById(roomId.trim(), playerOptions);
-        } else {
-          this.room = await this.client.joinOrCreate('arena', {
-            ...playerOptions,
-            isPrivate: false,
-          });
+          return await this.client.joinById(roomId.trim(), playerOptions);
         }
-      } catch (wsErr: any) {
-        console.warn('[NetworkManager] Koneksi WebSocket gagal, memakai Mode Arena Mandiri:', wsErr);
-        return this.startLocalArenaFallback(joinOptions);
+        return await this.client.joinOrCreate('arena', {
+          ...playerOptions,
+          isPrivate: false,
+        });
+      };
+
+      try {
+        this.room = await tryConnectWs();
+      } catch (firstErr: any) {
+        // Ulangi sekali setelah jeda singkat bila terjadi gangguan jaringan sesaat
+        await new Promise((r) => setTimeout(r, 600));
+        try {
+          this.room = await tryConnectWs();
+        } catch (wsErr: any) {
+          if (roomId && roomId.trim() !== '') {
+            this.lastError =
+              wsErr?.message ||
+              firstErr?.message ||
+              'Room privat tidak ditemukan, sudah penuh (maks 20 pemain), atau sudah ditutup.';
+            this.setStatus('disconnected');
+            return false;
+          }
+          console.warn('[NetworkManager] Koneksi WebSocket publik gagal, memakai Mode Arena Mandiri:', wsErr);
+          return this.startLocalArenaFallback(joinOptions);
+        }
       }
 
       this.localPlayerId = this.room.sessionId;
@@ -696,6 +716,7 @@ export class NetworkManager {
             existing.statusEffectTimer = p.statusEffectTimer;
             existing.isShielded = p.isShielded;
             existing.shieldTimer = p.shieldTimer;
+            existing.shieldActivated = Boolean(p.shieldActivated);
             existing.isHiddenInGrass = Boolean(p.isHiddenInGrass);
             existing.isDead = p.isDead;
             existing.kills = p.kills;
@@ -722,6 +743,7 @@ export class NetworkManager {
               statusEffectTimer: p.statusEffectTimer,
               isShielded: p.isShielded,
               shieldTimer: p.shieldTimer,
+              shieldActivated: Boolean(p.shieldActivated),
               isHiddenInGrass: Boolean(p.isHiddenInGrass),
               isDead: p.isDead,
               kills: p.kills,
@@ -777,7 +799,7 @@ export class NetworkManager {
         }
       }
 
-      // 3. Sync Fire Puddles
+      // 3. Sync Fire & Mud Puddles
       if (state.firePuddles) {
         const currentPuddleIds = new Set<string>();
         state.firePuddles.forEach((pud: any, key: string) => {
@@ -788,6 +810,8 @@ export class NetworkManager {
             z: pud.z,
             radius: pud.radius,
             expiresAt: pud.expiresAt,
+            puddleType: pud.puddleType === 'mud' ? 'mud' : 'fire',
+            ownerId: pud.ownerId || '',
           });
         });
         for (const id of Array.from(this.firePuddles.keys())) {

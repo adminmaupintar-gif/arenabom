@@ -97,17 +97,22 @@ export const WeaponMesh3D: React.FC<WeaponMesh3DProps> = ({ weaponType, scale = 
   if (weaponType === 'lumpur') {
     return (
       <group scale={scale}>
-        {/* Lumpur Kental dengan Gelembung Mengkilap */}
-        <RoundedBox args={[0.56, 0.56, 0.56]} radius={0.18} smoothness={3} castShadow>
-          <meshStandardMaterial color="#713f12" roughness={0.45} metalness={0.05} />
-        </RoundedBox>
-        <mesh position={[0.24, 0.22, 0.18]}>
-          <sphereGeometry args={[0.16, 8, 8]} />
-          <meshStandardMaterial color="#a16207" roughness={0.25} />
+        {/* Bola Lumpur Hisap Besar dengan Gelembung Mengkilap */}
+        <mesh castShadow>
+          <dodecahedronGeometry args={[0.48, 1]} />
+          <meshStandardMaterial color="#713f12" roughness={0.55} metalness={0.05} />
         </mesh>
-        <mesh position={[-0.22, -0.18, 0.2]}>
+        <mesh position={[0.26, 0.24, 0.18]}>
+          <sphereGeometry args={[0.18, 8, 8]} />
+          <meshStandardMaterial color="#a16207" roughness={0.28} />
+        </mesh>
+        <mesh position={[-0.24, -0.18, 0.22]}>
+          <sphereGeometry args={[0.15, 8, 8]} />
+          <meshStandardMaterial color="#854d0e" roughness={0.28} />
+        </mesh>
+        <mesh position={[0.05, 0.34, -0.22]}>
           <sphereGeometry args={[0.13, 8, 8]} />
-          <meshStandardMaterial color="#854d0e" roughness={0.25} />
+          <meshStandardMaterial color="#92400e" roughness={0.3} />
         </mesh>
       </group>
     );
@@ -117,28 +122,31 @@ export const WeaponMesh3D: React.FC<WeaponMesh3DProps> = ({ weaponType, scale = 
   return (
     <group scale={scale}>
       <mesh rotation={[0, 0, Math.PI / 6]}>
-        <coneGeometry args={[0.24, 0.95, 5]} />
-        <meshStandardMaterial color="#fde047" emissive="#eab308" emissiveIntensity={1.2} />
+        <coneGeometry args={[0.26, 1.0, 5]} />
+        <meshStandardMaterial color="#fde047" emissive="#eab308" emissiveIntensity={1.25} />
       </mesh>
       <mesh position={[0.1, -0.15, 0]} rotation={[0, 0, -Math.PI * 0.8]}>
-        <coneGeometry args={[0.22, 0.85, 5]} />
-        <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={1.1} />
+        <coneGeometry args={[0.24, 0.9, 5]} />
+        <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={1.15} />
       </mesh>
     </group>
   );
 };
 
 const ProjectileMeshItem: React.FC<{ proj: ProjectileNetState }> = ({ proj }) => {
-  const itemRef = useRef<THREE.Group>(null);
+  const rootRef = useRef<THREE.Group>(null);
+  const spinRef = useRef<THREE.Group>(null);
+  const shadowRef = useRef<THREE.Mesh>(null);
   const lastServerPos = useRef({ x: proj.x, y: proj.y, z: proj.z });
 
   useFrame((_, delta) => {
-    const grp = itemRef.current;
-    if (!grp) return;
+    const root = rootRef.current;
+    const spin = spinRef.current;
+    if (!root || !spin) return;
 
     const live = networkManager.projectiles.get(proj.id) || proj;
 
-    // Jika ada pembaruan posisi baru dari server, sinkronkan dengan halus
+    // Sinkronisasi halus dengan server + ekstrapolasi kecepatan 60fps
     const dxServer = live.x - lastServerPos.current.x;
     const dyServer = live.y - lastServerPos.current.y;
     const dzServer = live.z - lastServerPos.current.z;
@@ -146,26 +154,53 @@ const ProjectileMeshItem: React.FC<{ proj: ProjectileNetState }> = ({ proj }) =>
       lastServerPos.current.x = live.x;
       lastServerPos.current.y = live.y;
       lastServerPos.current.z = live.z;
-      grp.position.x = THREE.MathUtils.lerp(grp.position.x, live.x, 0.65);
-      grp.position.y = THREE.MathUtils.lerp(grp.position.y, live.y, 0.65);
-      grp.position.z = THREE.MathUtils.lerp(grp.position.z, live.z, 0.65);
+      root.position.x = THREE.MathUtils.lerp(root.position.x, live.x, 0.65);
+      root.position.y = THREE.MathUtils.lerp(root.position.y, live.y, 0.65);
+      root.position.z = THREE.MathUtils.lerp(root.position.z, live.z, 0.65);
     } else {
-      // Ekstrapolasi kecepatan 60fps agar proyektil meluncur mulus di antara tick jaringan
       const clampedDt = Math.min(0.05, delta);
-      grp.position.x += live.vx * clampedDt;
-      grp.position.y = Math.max(0.4, grp.position.y + live.vy * clampedDt);
-      grp.position.z += live.vz * clampedDt;
+      root.position.x += live.vx * clampedDt;
+      root.position.y = Math.max(0.45, root.position.y + live.vy * clampedDt);
+      root.position.z += live.vz * clampedDt;
     }
 
-    const rotSpeed = delta * 8.5;
-    grp.rotation.x += rotSpeed;
-    grp.rotation.y += rotSpeed * 0.6;
-    grp.rotation.z += rotSpeed * 0.7;
+    // Bayangan penanda posisi jatuh/gelinding tepat di tanah agar mudah dilihat & dihindari
+    if (shadowRef.current) {
+      shadowRef.current.position.y = -root.position.y + 0.08;
+    }
+
+    const speed = Math.hypot(live.vx, live.vz);
+    if (live.weaponType === 'petir') {
+      spin.rotation.set(Math.PI / 2, 0, -Math.atan2(live.vx, live.vz));
+    } else {
+      // Animasi menggelinding ke arah gerak (lebih lambat & berat karena ukuran besar)
+      const rollAngle = delta * Math.max(4.5, speed * 0.65);
+      const travelAngle = Math.atan2(live.vx, live.vz);
+      spin.rotation.y = travelAngle;
+      spin.rotation.x += rollAngle;
+    }
   });
 
+  const shadowColor =
+    proj.weaponType === 'lumpur'
+      ? '#451a03'
+      : proj.weaponType === 'api'
+      ? '#dc2626'
+      : proj.weaponType === 'es'
+      ? '#0284c7'
+      : proj.weaponType === 'bom'
+      ? '#ea580c'
+      : '#0f172a';
+
   return (
-    <group ref={itemRef} position={[proj.x, proj.y, proj.z]}>
-      <WeaponMesh3D weaponType={proj.weaponType} scale={1.1} />
+    <group ref={rootRef} position={[proj.x, proj.y, proj.z]}>
+      <group ref={spinRef}>
+        <WeaponMesh3D weaponType={proj.weaponType} scale={1.85} />
+      </group>
+      <mesh ref={shadowRef} position={[0, -proj.y + 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.45, 0.95, 20]} />
+        <meshBasicMaterial color={shadowColor} transparent opacity={0.45} side={THREE.DoubleSide} />
+      </mesh>
     </group>
   );
 };

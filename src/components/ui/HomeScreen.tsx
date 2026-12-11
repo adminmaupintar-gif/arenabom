@@ -112,7 +112,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStart }) => {
                 roomId: res.roomId,
                 hostName: res.hostName || 'Host',
                 playerCount: res.playerCount ?? 1,
-                maxPlayers: res.maxPlayers ?? 40,
+                maxPlayers: res.maxPlayers ?? 20,
                 isLocalMode: res.isLocalMode,
               });
             }
@@ -239,7 +239,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStart }) => {
       roomId: res.roomId,
       hostName: res.hostName || 'Host',
       playerCount: res.playerCount ?? 0,
-      maxPlayers: res.maxPlayers ?? 40,
+      maxPlayers: res.maxPlayers ?? 20,
       isLocalMode: res.isLocalMode,
     });
   };
@@ -579,11 +579,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onStart }) => {
 
                   {createdRoom.isLocalMode ? (
                     <p className="text-[11px] text-amber-900 bg-amber-100/80 border border-amber-300/80 rounded-xl px-2.5 py-1.5 font-semibold text-left">
-                      Mode Arena Mandiri aktif: kamu langsung bertanding melawan 4 bot lincah di map tebing! (Untuk mabar lintas HP jarak jauh, hubungkan server Node di <code className="font-mono">VITE_SERVER_URL</code>.)
+                      Mode Arena Mandiri aktif: kamu langsung bertanding bersama 1 bot di map tebing! (Untuk mabar lintas HP jarak jauh, hubungkan server Node di <code className="font-mono">VITE_SERVER_URL</code>.)
                     </p>
                   ) : (
                     <p className="text-[11px] text-amber-900 font-semibold text-center">
-                      Bagikan kode atau link ini ke temanmu agar mereka bisa masuk ke arena yang sama!
+                      Bagikan kode atau link ini! Room privat berisi maksimal 20 pemain yang bergabung + 1 bot.
                     </p>
                   )}
 

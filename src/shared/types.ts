@@ -31,6 +31,7 @@ export interface RoomLookupResult {
   hostName?: string;
   playerCount?: number;
   maxPlayers?: number;
+  isLocalMode?: boolean;
   error?: string;
 }
 
@@ -53,6 +54,7 @@ export interface PlayerNetState {
   statusEffectTimer: number;
   isShielded: boolean;
   shieldTimer: number;
+  shieldActivated?: boolean;
   isHiddenInGrass: boolean;
   isDead: boolean;
   kills: number;
@@ -86,6 +88,8 @@ export interface FirePuddleNetState {
   z: number;
   radius: number;
   expiresAt: number;
+  puddleType?: 'fire' | 'mud';
+  ownerId?: string;
 }
 
 export interface GrassPatch {

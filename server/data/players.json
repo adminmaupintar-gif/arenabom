@@ -190,5 +190,53 @@
     "correctAnswersCount": 0,
     "totalQuizzesAnswered": 0,
     "lastActive": 1796955379477
+  },
+  "dev_host_001": {
+    "deviceId": "dev_host_001",
+    "nickname": "Jagoan",
+    "characterId": "budi_petualang",
+    "colorVariant": 0,
+    "selectedWeapon": "bom",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796958452794
+  },
+  "dev_host_1": {
+    "deviceId": "dev_host_1",
+    "nickname": "HostSatria",
+    "characterId": "satria",
+    "colorVariant": 0,
+    "selectedWeapon": "batu",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796958551890
+  },
+  "dev_guest_2": {
+    "deviceId": "dev_guest_2",
+    "nickname": "GuestAruna",
+    "characterId": "aruna",
+    "colorVariant": 0,
+    "selectedWeapon": "lumpur",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796958551915
+  },
+  "pub_user_1": {
+    "deviceId": "pub_user_1",
+    "nickname": "PubUser1",
+    "characterId": "budi_petualang",
+    "colorVariant": 0,
+    "selectedWeapon": "api",
+    "lives": 2,
+    "kills": 0,
+    "correctAnswersCount": 0,
+    "totalQuizzesAnswered": 0,
+    "lastActive": 1796958535633
   }
 }
