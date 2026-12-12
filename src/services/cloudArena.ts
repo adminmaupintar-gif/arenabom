@@ -35,6 +35,39 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
+// Kalibrasi offset jam server Firestore (ms) agar perangkat dengan jam lokal salah tidak memecah room
+let knownServerClockOffsetMs = 0;
+let serverClockCalibrated = false;
+
+export function calibrateServerClockOffset(serverTimestampMs: number): void {
+  if (!Number.isFinite(serverTimestampMs) || serverTimestampMs <= 0) return;
+  const sampleOffset = serverTimestampMs - Date.now();
+  if (!serverClockCalibrated) {
+    knownServerClockOffsetMs = sampleOffset;
+    serverClockCalibrated = true;
+  } else {
+    knownServerClockOffsetMs = Math.round(knownServerClockOffsetMs * 0.6 + sampleOffset * 0.4);
+  }
+}
+
+export function getCalibratedServerNowMs(): number {
+  return Date.now() + (serverClockCalibrated ? knownServerClockOffsetMs : 0);
+}
+
+export function isServerClockCalibrated(): boolean {
+  return serverClockCalibrated;
+}
+
+export function resetServerClockCalibrationForTest(): void {
+  knownServerClockOffsetMs = 0;
+  serverClockCalibrated = false;
+}
+
+function clampColorVariant(raw: unknown): number {
+  const n = Math.round(Number(raw) || 0);
+  return Math.max(0, Math.min(10, n));
+}
+
 export function getOrCreateSessionPeerId(): string {
   if (typeof window === 'undefined') {
     return 'p_' + Math.random().toString(36).slice(2, 10);
@@ -178,7 +211,8 @@ export async function lookupCloudRoomByCode(code: string): Promise<RoomLookupRes
 
     const data = snap.data();
     const updatedMs = timestampToMs(data.updatedAt);
-    const ageMs = updatedMs > 0 ? Date.now() - updatedMs : 0;
+    const ageMs =
+      updatedMs > 0 && serverClockCalibrated ? getCalibratedServerNowMs() - updatedMs : 0;
 
     if (data.status !== 'open') {
       return { exists: false, error: 'Room ini sudah ditutup oleh Host.' };
@@ -238,7 +272,10 @@ async function claimOrJoinPublicShard(playerName: string): Promise<ShardPickResu
 
         const data = snap.data();
         const updatedMs = timestampToMs(data.updatedAt);
-        const isStale = updatedMs === 0 || Date.now() - updatedMs > 28_000;
+        // Jangan klaim room sebagai usang bila jam perangkat belum dikalibrasi terhadap server Firestore
+        const isStale =
+          updatedMs === 0 ||
+          (serverClockCalibrated && getCalibratedServerNowMs() - updatedMs > 30_000);
 
         if (data.status !== 'open' || isStale || data.hostPeerId === CLOUD_PEER_ID) {
           tx.update(roomRef, {
@@ -357,14 +394,18 @@ export class CloudArenaSession {
   // WebRTC Host state
   private hostPeers: Map<string, HostPeerConnection> = new Map();
   private relayPeers: Map<string, RelayPeerTracker> = new Map();
+  private knownSignalMeta: Map<string, { guestName: string }> = new Map();
   private unsubSignals: (() => void) | null = null;
   private unsubRelayInputs: (() => void) | null = null;
+  private unsubHostRoom: (() => void) | null = null;
   private hostHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private relayPublishTimer: ReturnType<typeof setInterval> | null = null;
   private hostBroadcastTimer: ReturnType<typeof setInterval> | null = null;
   private pendingRelayEvents: CloudRelayEvent[] = [];
   private relayEventCounter = 1;
   private relayStateSeq = 1;
+  private relayStateDocExists: boolean | null = null;
+  private hostLastRelayWriteAt = 0;
 
   // WebRTC Guest state
   private guestPc: RTCPeerConnection | null = null;
@@ -373,9 +414,12 @@ export class CloudArenaSession {
   private unsubGuestSignal: (() => void) | null = null;
   private unsubGuestRelayState: (() => void) | null = null;
   private guestFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private guestJoinRetryTimer: ReturnType<typeof setInterval> | null = null;
   private guestPingTimer: ReturnType<typeof setInterval> | null = null;
   private guestHostWatchdogTimer: ReturnType<typeof setInterval> | null = null;
   private guestUsingRelay = false;
+  private guestConfirmedInSnapshot = false;
+  private guestRelayInputDocExists: boolean | null = null;
   private guestLastRelayWriteAt = 0;
   private guestRelaySeq = {
     attack: 0,
@@ -440,7 +484,10 @@ export class CloudArenaSession {
 
         const updatedMs = timestampToMs(data.updatedAt);
         const isHostSelf = data.hostPeerId === CLOUD_PEER_ID;
-        const isStale = updatedMs > 0 && Date.now() - updatedMs > 12 * 60 * 1000;
+        const isStale =
+          updatedMs > 0 &&
+          serverClockCalibrated &&
+          getCalibratedServerNowMs() - updatedMs > 12 * 60 * 1000;
 
         if (isHostSelf || isStale) {
           await runTransaction(db, async (tx) => {
@@ -687,6 +734,8 @@ export class CloudArenaSession {
       });
     }
 
+    this.relayStateDocExists = null;
+    this.startHostRoomWatcher(roomCode);
     this.startHostSignalingListener(roomCode);
     this.startHostRelayInputListener(roomCode);
 
@@ -696,15 +745,45 @@ export class CloudArenaSession {
       this.broadcastStateOverWebRTC();
     }, 40);
 
-    // Heartbeat room & pembersihan peer yang sudah putus setiap 9 detik
+    // Heartbeat room & pembersihan peer yang sudah putus setiap 7 detik
     this.hostHeartbeatTimer = setInterval(() => {
       void this.runHostMaintenance();
-    }, 9000);
+    }, 7000);
     void this.runHostMaintenance();
 
     this.callbacks.onStatusChange('connected');
     this.callbacks.onPing(12, false);
     this.callbacks.onSync(true);
+  }
+
+  private startHostRoomWatcher(roomCode: string) {
+    const roomRef = doc(db, 'arena_rooms', roomCode);
+    this.unsubHostRoom = onSnapshot(
+      roomRef,
+      (snap) => {
+        if (this.stopped || this.role !== 'host') return;
+        const d = snap.data();
+        if (!d) return;
+        if (!snap.metadata.hasPendingWrites) {
+          const tsMs = timestampToMs(d.updatedAt);
+          if (tsMs > 0) calibrateServerClockOffset(tsMs);
+        }
+        // Anti Split-Brain: jika peer lain mengambil alih host saat koneksi sempat terputus, otomatis turun menjadi Guest
+        if (
+          typeof d.hostPeerId === 'string' &&
+          d.hostPeerId !== CLOUD_PEER_ID &&
+          d.status === 'open'
+        ) {
+          console.warn(
+            `[CloudArena Host] Kepemilikan room ${roomCode} berpindah ke ${d.hostPeerId}, menyesuaikan menjadi Guest...`
+          );
+          void this.becomeGuest(roomCode, d.hostPeerId);
+        }
+      },
+      (err) => {
+        console.warn('[CloudArena Host] Gagal memantau dokumen room:', err);
+      }
+    );
   }
 
   private startHostSignalingListener(roomCode: string) {
@@ -718,6 +797,12 @@ export class CloudArenaSession {
         snapshot.docChanges().forEach((change) => {
           if (change.type === 'removed') return;
           const data = change.doc.data();
+          const guestPeerId = sanitizeValidId(data.guestPeerId || change.doc.id, change.doc.id, 64);
+          if (guestPeerId && typeof data.guestName === 'string') {
+            this.knownSignalMeta.set(guestPeerId, {
+              guestName: sanitizeRoomDisplayName(data.guestName, 'Pemain'),
+            });
+          }
           if (data.status === 'offering' && typeof data.offerSdp === 'string' && data.offerSdp.length > 0) {
             void this.handleIncomingOffer(roomCode, change.doc.id, data);
           }
@@ -733,6 +818,10 @@ export class CloudArenaSession {
     if (this.stopped || typeof RTCPeerConnection === 'undefined') return;
     const guestPeerId = sanitizeValidId(signalData.guestPeerId || signalId, signalId, 64);
     if (guestPeerId === CLOUD_PEER_ID) return;
+
+    this.knownSignalMeta.set(guestPeerId, {
+      guestName: sanitizeRoomDisplayName(signalData.guestName, 'Pemain'),
+    });
 
     // Tutup koneksi lama peer yang sama jika ada (re-offer)
     const existing = this.hostPeers.get(guestPeerId);
@@ -764,7 +853,7 @@ export class CloudArenaSession {
         conn.stateDc = dc;
       }
 
-      dc.onopen = () => {
+      const handleDcOpen = () => {
         conn.lastSeenAt = Date.now();
         // Jika peer ini sebelumnya pakai hybrid relay, nonaktifkan status relay di memori host
         this.relayPeers.delete(guestPeerId);
@@ -780,6 +869,11 @@ export class CloudArenaSession {
       dc.onclose = () => {
         this.checkHostPeerDisconnect(guestPeerId);
       };
+
+      dc.onopen = handleDcOpen;
+      if (dc.readyState === 'open') {
+        handleDcOpen();
+      }
     };
 
     pc.oniceconnectionstatechange = () => {
@@ -840,6 +934,26 @@ export class CloudArenaSession {
     }
   }
 
+  private ensureGuestRegisteredFromSignalMeta(peerId: string) {
+    if (!this.hostSim || this.players.has(peerId)) return;
+    const meta = this.knownSignalMeta.get(peerId);
+    const added = this.hostSim.addRemotePlayer({
+      id: peerId,
+      deviceId: peerId,
+      name: meta?.guestName || 'Pemain',
+      characterId: 'budi_petualang',
+      colorVariant: 0,
+      selectedWeapon: 'bom',
+    });
+    const conn = this.hostPeers.get(peerId);
+    if (conn) {
+      conn.joined = Boolean(added);
+      if (added) {
+        this.sendStateToPeer(conn);
+      }
+    }
+  }
+
   private handleGuestMessage(peerId: string, raw: unknown) {
     if (!this.hostSim || typeof raw !== 'string') return;
     try {
@@ -852,7 +966,7 @@ export class CloudArenaSession {
           deviceId: sanitizeValidId(msg.deviceId || peerId, peerId),
           name: sanitizeRoomDisplayName(msg.name, 'Pemain'),
           characterId: sanitizeValidId(msg.characterId || 'budi_petualang', 'budi_petualang'),
-          colorVariant: Number.isInteger(msg.colorVariant) ? msg.colorVariant : 0,
+          colorVariant: clampColorVariant(msg.colorVariant),
           selectedWeapon: WEAPONS[msg.weapon as WeaponType] ? msg.weapon : 'bom',
         });
         const conn = this.hostPeers.get(peerId);
@@ -868,6 +982,7 @@ export class CloudArenaSession {
       }
 
       if (msg.t === 'input') {
+        this.ensureGuestRegisteredFromSignalMeta(peerId);
         this.hostSim.handlePlayerInput(
           peerId,
           Number(msg.mx) || 0,
@@ -880,16 +995,19 @@ export class CloudArenaSession {
       }
 
       if (msg.t === 'swap' && WEAPONS[msg.weapon as WeaponType]) {
+        this.ensureGuestRegisteredFromSignalMeta(peerId);
         this.hostSim.changePlayerWeapon(peerId, msg.weapon);
         return;
       }
 
       if (msg.t === 'refill') {
+        this.ensureGuestRegisteredFromSignalMeta(peerId);
         this.hostSim.refillPlayerLife(peerId, Number(msg.lives) || 0);
         return;
       }
 
       if (msg.t === 'emoji' && typeof msg.emoji === 'string') {
+        this.ensureGuestRegisteredFromSignalMeta(peerId);
         this.hostSim.sendPlayerEmoji(peerId, msg.emoji.slice(0, 8));
         return;
       }
@@ -949,7 +1067,12 @@ export class CloudArenaSession {
           const d = change.doc.data();
           if (!d) return;
           const updatedMs = timestampToMs(d.updatedAt);
-          if (updatedMs > 0 && Date.now() - updatedMs > 28_000) {
+          if (
+            !change.doc.metadata.hasPendingWrites &&
+            updatedMs > 0 &&
+            serverClockCalibrated &&
+            getCalibratedServerNowMs() - updatedMs > 35_000
+          ) {
             this.relayPeers.delete(peerId);
             if (!this.hostPeers.has(peerId)) {
               this.hostSim?.removeRemotePlayer(peerId);
@@ -972,7 +1095,7 @@ export class CloudArenaSession {
               deviceId: sanitizeValidId(d.deviceId || peerId, peerId),
               name: sanitizeRoomDisplayName(d.name, 'Pemain'),
               characterId: sanitizeValidId(d.characterId || 'budi_petualang', 'budi_petualang'),
-              colorVariant: Number.isInteger(d.colorVariant) ? d.colorVariant : 0,
+              colorVariant: clampColorVariant(d.colorVariant),
               selectedWeapon: WEAPONS[d.selectedWeapon as WeaponType] ? d.selectedWeapon : 'bom',
             });
           }
@@ -989,6 +1112,7 @@ export class CloudArenaSession {
             };
             this.relayPeers.set(peerId, tracker);
             this.ensureHostRelayPublisher();
+            void this.publishRelayStateDoc();
           }
           tracker.lastSeenAt = Date.now();
 
@@ -1040,42 +1164,61 @@ export class CloudArenaSession {
         return;
       }
       void this.publishRelayStateDoc();
-    }, 210);
+    }, 150);
   }
 
   private async publishRelayStateDoc() {
     if (this.stopped || this.role !== 'host' || !this.hostSim) return;
     const now = Date.now();
+    if (now - this.hostLastRelayWriteAt < 110) return;
+    this.hostLastRelayWriteAt = now;
     this.pendingRelayEvents = this.pendingRelayEvents.filter((ev) => now - ev.ts < 2200).slice(-25);
 
     const payload = this.buildCompactSnapshot();
     const stateRef = doc(db, 'arena_rooms', this.roomCode, 'relay_state', 'latest');
+    const updateBody = {
+      hostPeerId: CLOUD_PEER_ID,
+      seq: this.relayStateSeq++,
+      players: payload.p.slice(0, 20),
+      projectiles: payload.pr.slice(0, 40),
+      puddles: payload.pu.slice(0, 30),
+      events: this.pendingRelayEvents.slice(-25),
+      updatedAt: serverTimestamp(),
+    };
+
     try {
-      const existing = await getDoc(stateRef);
-      if (existing.exists()) {
-        await updateDoc(stateRef, {
-          hostPeerId: CLOUD_PEER_ID,
-          seq: this.relayStateSeq++,
-          players: payload.p.slice(0, 20),
-          projectiles: payload.pr.slice(0, 40),
-          puddles: payload.pu.slice(0, 30),
-          events: this.pendingRelayEvents.slice(-25),
-          updatedAt: serverTimestamp(),
-        });
+      if (this.relayStateDocExists === null) {
+        const existing = await getDoc(stateRef);
+        this.relayStateDocExists = existing.exists();
+      }
+      if (this.relayStateDocExists) {
+        await updateDoc(stateRef, updateBody);
       } else {
         await setDoc(stateRef, {
-          hostPeerId: CLOUD_PEER_ID,
           roomCode: this.roomCode,
-          seq: this.relayStateSeq++,
-          players: payload.p.slice(0, 20),
-          projectiles: payload.pr.slice(0, 40),
-          puddles: payload.pu.slice(0, 30),
-          events: this.pendingRelayEvents.slice(-25),
-          updatedAt: serverTimestamp(),
+          ...updateBody,
         });
+        this.relayStateDocExists = true;
       }
-    } catch (err) {
-      console.warn('[CloudArena Host] Gagal menulis relay_state:', err);
+    } catch (err: any) {
+      if (err?.code === 'not-found') {
+        this.relayStateDocExists = false;
+        try {
+          await setDoc(stateRef, {
+            roomCode: this.roomCode,
+            ...updateBody,
+          });
+          this.relayStateDocExists = true;
+        } catch (createErr) {
+          console.warn('[CloudArena Host] Gagal membuat relay_state:', createErr);
+        }
+        return;
+      }
+      if (err?.code === 'permission-denied') {
+        console.warn('[CloudArena Host] Akses tulis relay_state ditolak, memeriksa kepemilikan room...');
+      } else {
+        console.warn('[CloudArena Host] Gagal menulis relay_state:', err);
+      }
     }
   }
 
@@ -1267,6 +1410,10 @@ export class CloudArenaSession {
       clearInterval(this.relayPublishTimer);
       this.relayPublishTimer = null;
     }
+    if (this.unsubHostRoom) {
+      this.unsubHostRoom();
+      this.unsubHostRoom = null;
+    }
     if (this.unsubSignals) {
       this.unsubSignals();
       this.unsubSignals = null;
@@ -1275,6 +1422,8 @@ export class CloudArenaSession {
       this.unsubRelayInputs();
       this.unsubRelayInputs = null;
     }
+    this.knownSignalMeta.clear();
+    this.relayStateDocExists = null;
 
     const wasHost = this.role === 'host';
     const roomCode = this.roomCode;
@@ -1321,6 +1470,8 @@ export class CloudArenaSession {
     this.roomCode = roomCode;
     this.currentHostPeerId = hostPeerId;
     this.guestUsingRelay = false;
+    this.guestConfirmedInSnapshot = false;
+    this.guestRelayInputDocExists = null;
     this.guestLastSeenHostAt = Date.now();
     this.guestReceivedFirstSnapshot = false;
     this.processedRelayEventIds.clear();
@@ -1331,7 +1482,7 @@ export class CloudArenaSession {
       deviceId: this.joinParams.deviceId,
       name: this.joinParams.name,
       characterId: this.joinParams.characterId,
-      colorVariant: this.joinParams.colorVariant,
+      colorVariant: clampColorVariant(this.joinParams.colorVariant),
       x: 0,
       z: 0,
       rotation: 0,
@@ -1354,20 +1505,18 @@ export class CloudArenaSession {
     };
     this.players.set(this.localPlayerId, initialLocal);
 
-    // Jadwalkan fallback otomatis ke Firestore Hybrid Relay jika WebRTC tidak terbuka dalam 4.2 detik
+    // Jadwalkan fallback otomatis ke Firestore Hybrid Relay jika Host belum mengonfirmasi kehadiran kita dalam 2.0 detik
     this.guestFallbackTimer = setTimeout(() => {
       if (this.stopped || this.role !== 'guest') return;
-      const dcOpen =
-        this.guestEventsDc?.readyState === 'open' || this.guestStateDc?.readyState === 'open';
-      if (!dcOpen && !this.guestUsingRelay) {
+      if (!this.guestConfirmedInSnapshot && !this.guestUsingRelay) {
         void this.activateGuestHybridRelay();
       }
-    }, 4200);
+    }, 2000);
 
     // Mulai watchdog migrasi host jika host tiba-tiba putus di tengah pertandingan
     this.guestHostWatchdogTimer = setInterval(() => {
       void this.checkGuestHostAlive();
-    }, 3500);
+    }, 3000);
 
     if (typeof RTCPeerConnection === 'undefined') {
       await this.activateGuestHybridRelay();
@@ -1375,6 +1524,29 @@ export class CloudArenaSession {
     }
 
     await this.initiateGuestWebRtcOffer(roomCode, hostPeerId);
+  }
+
+  private sendGuestJoinPacket() {
+    if (this.stopped || this.role !== 'guest' || !this.joinParams) return;
+    const joinPayload = JSON.stringify({
+      t: 'join',
+      deviceId: this.joinParams.deviceId,
+      name: this.joinParams.name,
+      characterId: this.joinParams.characterId,
+      colorVariant: clampColorVariant(this.joinParams.colorVariant),
+      weapon: this.joinParams.selectedWeapon,
+    });
+    const channels = [this.guestEventsDc, this.guestStateDc];
+    for (const ch of channels) {
+      if (ch && ch.readyState === 'open') {
+        try {
+          ch.send(joinPayload);
+          return;
+        } catch {
+          // coba channel berikutnya
+        }
+      }
+    }
   }
 
   private async initiateGuestWebRtcOffer(roomCode: string, hostPeerId: string) {
@@ -1395,36 +1567,26 @@ export class CloudArenaSession {
         this.callbacks.onTransportMode?.('p2p_guest');
         this.callbacks.onStatusChange('connected');
 
-        if (this.guestFallbackTimer) {
-          clearTimeout(this.guestFallbackTimer);
-          this.guestFallbackTimer = null;
-        }
-        if (this.guestUsingRelay) {
-          void this.deactivateGuestHybridRelay();
-        }
-
-        // Kirim paket join ke Host melalui DataChannel
-        if (this.joinParams && eventsDc.readyState === 'open') {
-          eventsDc.send(
-            JSON.stringify({
-              t: 'join',
-              deviceId: this.joinParams.deviceId,
-              name: this.joinParams.name,
-              characterId: this.joinParams.characterId,
-              colorVariant: this.joinParams.colorVariant,
-              weapon: this.joinParams.selectedWeapon,
-            })
-          );
+        // Kirim join langsung + ulangi tiap 450ms hingga Host benar-benar memasukkan kita dalam snapshot
+        this.sendGuestJoinPacket();
+        if (!this.guestJoinRetryTimer && !this.guestConfirmedInSnapshot) {
+          this.guestJoinRetryTimer = setInterval(() => {
+            if (this.stopped || this.role !== 'guest' || this.guestConfirmedInSnapshot) {
+              if (this.guestJoinRetryTimer) {
+                clearInterval(this.guestJoinRetryTimer);
+                this.guestJoinRetryTimer = null;
+              }
+              return;
+            }
+            this.sendGuestJoinPacket();
+          }, 450);
         }
 
         this.startGuestPingLoop();
       };
 
       eventsDc.onopen = onChannelOpen;
-      stateDc.onopen = () => {
-        this.guestLastSeenHostAt = Date.now();
-        this.startGuestPingLoop();
-      };
+      stateDc.onopen = onChannelOpen;
 
       const onMsg = (ev: MessageEvent) => {
         this.guestLastSeenHostAt = Date.now();
@@ -1484,11 +1646,24 @@ export class CloudArenaSession {
       }
       this.unsubGuestSignal = onSnapshot(
         signalRef,
-        (snap) => {
+        async (snap) => {
           if (this.stopped || this.role !== 'guest' || !this.guestPc) return;
           const d = snap.data();
+          if (!d) return;
+
+          // Kalibrasi jam server dari timestamp sinyal milik kita sendiri agar bebas bias jam HP!
+          if (!snap.metadata.hasPendingWrites) {
+            const sigTsMs = timestampToMs(d.updatedAt);
+            if (sigTsMs > 0) {
+              calibrateServerClockOffset(sigTsMs);
+              // Periksa apakah room ternyata sudah ditinggal host sebelumnya menurut jam server akurat
+              if (!this.guestConfirmedInSnapshot && !this.migrating) {
+                void this.verifyRoomFreshnessAfterClockCalibration();
+              }
+            }
+          }
+
           if (
-            d &&
             d.status === 'answered' &&
             typeof d.answerSdp === 'string' &&
             d.answerSdp.length > 0 &&
@@ -1511,6 +1686,26 @@ export class CloudArenaSession {
     }
   }
 
+  private async verifyRoomFreshnessAfterClockCalibration() {
+    if (this.stopped || this.role !== 'guest' || this.migrating || !serverClockCalibrated) return;
+    try {
+      const roomRef = doc(db, 'arena_rooms', this.roomCode);
+      const snap = await getDoc(roomRef);
+      if (!snap.exists()) return;
+      const d = snap.data();
+      const updatedMs = timestampToMs(d.updatedAt);
+      const staleLimit = this.isPrivate ? 60_000 : 28_000;
+      if (d.status !== 'open' || updatedMs === 0 || getCalibratedServerNowMs() - updatedMs > staleLimit) {
+        await this.attemptHostMigration();
+      } else if (d.hostPeerId && d.hostPeerId !== this.currentHostPeerId && d.hostPeerId !== CLOUD_PEER_ID) {
+        this.currentHostPeerId = d.hostPeerId;
+        await this.initiateGuestWebRtcOffer(this.roomCode, d.hostPeerId);
+      }
+    } catch {
+      // abaikan kegagalan pengecekan sesaat
+    }
+  }
+
   private async activateGuestHybridRelay() {
     if (this.stopped || this.role !== 'guest' || this.guestUsingRelay) return;
     this.guestUsingRelay = true;
@@ -1528,6 +1723,10 @@ export class CloudArenaSession {
         if (this.stopped || this.role !== 'guest' || !this.guestUsingRelay) return;
         const d = snap.data();
         if (!d) return;
+        if (!snap.metadata.hasPendingWrites) {
+          const tsMs = timestampToMs(d.updatedAt);
+          if (tsMs > 0) calibrateServerClockOffset(tsMs);
+        }
         this.guestLastSeenHostAt = Date.now();
         this.callbacks.onStatusChange('connected');
         this.callbacks.onPing(Math.max(45, this.currentPing), false);
@@ -1575,7 +1774,7 @@ export class CloudArenaSession {
   private async flushGuestRelayInput(forceImmediate = false) {
     if (this.stopped || this.role !== 'guest' || !this.joinParams) return;
     const now = Date.now();
-    const minInterval = forceImmediate ? 110 : 210;
+    const minInterval = forceImmediate ? 95 : 155;
     if (now - this.guestLastRelayWriteAt < minInterval) return;
     this.guestLastRelayWriteAt = now;
 
@@ -1583,7 +1782,7 @@ export class CloudArenaSession {
     const mutableFields = {
       name: this.joinParams.name,
       characterId: this.joinParams.characterId,
-      colorVariant: this.joinParams.colorVariant,
+      colorVariant: clampColorVariant(this.joinParams.colorVariant),
       selectedWeapon: this.joinParams.selectedWeapon,
       moveX: clampMove(this.guestLastInput.moveX),
       moveZ: clampMove(this.guestLastInput.moveZ),
@@ -1591,7 +1790,7 @@ export class CloudArenaSession {
       attackSeq: this.guestRelaySeq.attack,
       swapWeaponSeq: this.guestRelaySeq.swap,
       refillLifeSeq: this.guestRelaySeq.refill,
-      refillLives: Math.min(2, Math.max(0, this.guestRelaySeq.refillLives)),
+      refillLives: Math.min(2, Math.max(0, Math.round(this.guestRelaySeq.refillLives))),
       emoji: this.guestRelaySeq.emojiStr.slice(0, 8),
       emojiSeq: this.guestRelaySeq.emoji,
       active: true,
@@ -1599,8 +1798,11 @@ export class CloudArenaSession {
     };
 
     try {
-      const existing = await getDoc(relayRef);
-      if (existing.exists()) {
+      if (this.guestRelayInputDocExists === null) {
+        const existing = await getDoc(relayRef);
+        this.guestRelayInputDocExists = existing.exists();
+      }
+      if (this.guestRelayInputDocExists) {
         await updateDoc(relayRef, mutableFields);
       } else {
         await setDoc(relayRef, {
@@ -1608,9 +1810,24 @@ export class CloudArenaSession {
           deviceId: this.joinParams.deviceId,
           ...mutableFields,
         });
+        this.guestRelayInputDocExists = true;
       }
-    } catch {
-      // Abaikan write gagal sesaat saat transisi room
+    } catch (err: any) {
+      if (err?.code === 'not-found') {
+        this.guestRelayInputDocExists = false;
+        try {
+          await setDoc(relayRef, {
+            peerId: CLOUD_PEER_ID,
+            deviceId: this.joinParams.deviceId,
+            ...mutableFields,
+          });
+          this.guestRelayInputDocExists = true;
+        } catch {
+          // ignore
+        }
+      } else if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, OperationType.WRITE, `arena_rooms/${this.roomCode}/relay_inputs/${CLOUD_PEER_ID}`);
+      }
     }
   }
 
@@ -1694,6 +1911,24 @@ export class CloudArenaSession {
 
         if (existing) {
           if (raw.id === this.localPlayerId) {
+            if (!this.guestConfirmedInSnapshot) {
+              this.guestConfirmedInSnapshot = true;
+              if (this.guestJoinRetryTimer) {
+                clearInterval(this.guestJoinRetryTimer);
+                this.guestJoinRetryTimer = null;
+              }
+              if (this.guestFallbackTimer) {
+                clearTimeout(this.guestFallbackTimer);
+                this.guestFallbackTimer = null;
+              }
+              const dcOpen =
+                this.guestEventsDc?.readyState === 'open' ||
+                this.guestStateDc?.readyState === 'open';
+              if (dcOpen && this.guestUsingRelay) {
+                void this.deactivateGuestHybridRelay();
+                this.callbacks.onTransportMode?.('p2p_guest');
+              }
+            }
             const dx = raw.x - existing.x;
             const dz = raw.z - existing.z;
             const dist = Math.hypot(dx, dz);
@@ -1717,6 +1952,9 @@ export class CloudArenaSession {
               hudChanged = true;
             }
           } else {
+            if (existing.isHiddenInGrass !== isHiddenInGrass || existing.isDead !== isDead) {
+              hudChanged = true;
+            }
             existing.x = raw.x;
             existing.z = raw.z;
             existing.rotation = raw.r;
@@ -1857,17 +2095,19 @@ export class CloudArenaSession {
   private async checkGuestHostAlive() {
     if (this.stopped || this.role !== 'guest' || this.migrating) return;
     const silentMs = Date.now() - this.guestLastSeenHostAt;
-    if (silentMs < 9000) return;
+    if (silentMs < 8500) return;
 
-    // Host sudah diam > 9 detik — periksa apakah room berpindah ke host baru atau host telah tutup
+    // Host sudah diam > 8.5 detik — periksa apakah room berpindah ke host baru atau host telah tutup
     const roomRef = doc(db, 'arena_rooms', this.roomCode);
     try {
       const snap = await getDoc(roomRef);
       if (!snap.exists()) return;
       const d = snap.data();
       const updatedMs = timestampToMs(d.updatedAt);
-      const staleLimit = this.isPrivate ? 45_000 : 26_000;
-      const isRoomStale = updatedMs === 0 || Date.now() - updatedMs > staleLimit;
+      const staleLimit = this.isPrivate ? 45_000 : 28_000;
+      const isRoomStale =
+        updatedMs === 0 ||
+        (serverClockCalibrated && getCalibratedServerNowMs() - updatedMs > staleLimit);
 
       if (d.hostPeerId && d.hostPeerId !== this.currentHostPeerId && !isRoomStale && d.status === 'open') {
         // Host baru sudah terpilih! Sambung ke host baru
@@ -1917,11 +2157,13 @@ export class CloudArenaSession {
         if (!snap.exists()) return false;
         const d = snap.data();
         const updatedMs = timestampToMs(d.updatedAt);
+        const serverAge =
+          updatedMs > 0 && serverClockCalibrated ? getCalibratedServerNowMs() - updatedMs : 0;
         const staleOrSameDeadHost =
           d.hostPeerId === this.currentHostPeerId ||
           d.status !== 'open' ||
           updatedMs === 0 ||
-          Date.now() - updatedMs > 20_000;
+          serverAge > 24_000;
 
         if (!staleOrSameDeadHost && d.hostPeerId !== CLOUD_PEER_ID) {
           return d.hostPeerId as string;
@@ -1956,6 +2198,10 @@ export class CloudArenaSession {
       clearTimeout(this.guestFallbackTimer);
       this.guestFallbackTimer = null;
     }
+    if (this.guestJoinRetryTimer) {
+      clearInterval(this.guestJoinRetryTimer);
+      this.guestJoinRetryTimer = null;
+    }
     if (this.guestPingTimer) {
       clearInterval(this.guestPingTimer);
       this.guestPingTimer = null;
@@ -1972,6 +2218,8 @@ export class CloudArenaSession {
       this.unsubGuestRelayState();
       this.unsubGuestRelayState = null;
     }
+    this.guestRelayInputDocExists = null;
+    this.guestConfirmedInSnapshot = false;
 
     if (this.role === 'guest') {
       if (this.guestEventsDc?.readyState === 'open') {

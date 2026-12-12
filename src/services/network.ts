@@ -16,6 +16,7 @@ import {
 } from './cloudArena.ts';
 
 export type NetworkStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+export type TransportMode = 'colyseus' | 'p2p_host' | 'p2p_guest' | 'relay_guest' | 'offline';
 
 export interface FloatingDamageNumber {
   id: string;
@@ -76,6 +77,7 @@ export class NetworkManager {
   private cloudSession: CloudArenaSession | null = null;
   private usingLocalFallback = false;
   private usingCloudMultiplayer = false;
+  private transportMode: TransportMode = 'offline';
   private backendAvailableCache: { ok: boolean; checkedAt: number } | null = null;
 
   private reconnectionToken = '';
@@ -177,6 +179,14 @@ export class NetworkManager {
 
   public isUsingLocalFallback(): boolean {
     return this.usingLocalFallback || this.usingCloudMultiplayer;
+  }
+
+  public isOfflineMode(): boolean {
+    return this.usingLocalFallback && !this.usingCloudMultiplayer;
+  }
+
+  public getTransportMode(): TransportMode {
+    return this.transportMode;
   }
 
   public applyLocalLifeRefill(newLives: number): void {
@@ -433,65 +443,90 @@ export class NetworkManager {
 
     const isPrivate = Boolean(joinOptions.isPrivate || derivedCode);
 
-    const session = new CloudArenaSession(this.players, this.projectiles, this.firePuddles, {
-      onStatusChange: (s) => this.setStatus(s),
-      onPing: (pingMs, weak) => {
-        this.ping = pingMs;
-        this.isWeakConnection = weak;
-        this.notifyHudThrottled();
-      },
-      onBombExplode: (d) => this.pushBombExplosion(d.x, d.z, d.radius),
-      onRockBounce: (d) => this.pushRockBounce(d.x, d.z),
-      onStatusEffect: (d) => {
-        if (d.type === 'frozen') soundManager.playIceFreeze();
-      },
-      onFloatingDamage: (d) => this.pushFloatingDamage(d),
-      onPlayerKnockout: (d) => {
-        soundManager.playKnockoutStars();
-        this.recentKnockout = { ...d, timestamp: Date.now() };
-        this.notifyHudImmediate();
-      },
-      onLivesDepleted: () => {
-        if (this.onLivesDepletedCallback) {
-          this.onLivesDepletedCallback();
-        }
-      },
-      onSync: (immediate) => {
-        if (immediate) this.notifyHudImmediate();
-        else this.notifyHudThrottled();
-      },
-    });
+    const createAndStartSession = async () => {
+      const session = new CloudArenaSession(this.players, this.projectiles, this.firePuddles, {
+        onStatusChange: (s) => this.setStatus(s),
+        onTransportMode: (mode) => {
+          this.transportMode = mode;
+          this.notifyHudThrottled();
+        },
+        onPing: (pingMs, weak) => {
+          this.ping = pingMs;
+          this.isWeakConnection = weak;
+          this.notifyHudThrottled();
+        },
+        onBombExplode: (d) => this.pushBombExplosion(d.x, d.z, d.radius),
+        onRockBounce: (d) => this.pushRockBounce(d.x, d.z),
+        onStatusEffect: (d) => {
+          if (d.type === 'frozen') soundManager.playIceFreeze();
+        },
+        onFloatingDamage: (d) => this.pushFloatingDamage(d),
+        onPlayerKnockout: (d) => {
+          soundManager.playKnockoutStars();
+          this.recentKnockout = { ...d, timestamp: Date.now() };
+          this.notifyHudImmediate();
+        },
+        onLivesDepleted: () => {
+          if (this.onLivesDepletedCallback) {
+            this.onLivesDepletedCallback();
+          }
+        },
+        onSync: (immediate) => {
+          if (immediate) this.notifyHudImmediate();
+          else this.notifyHudThrottled();
+        },
+      });
 
-    const result = await session.start({
-      deviceId: joinOptions.deviceId,
-      name: joinOptions.name,
-      characterId: joinOptions.characterId,
-      colorVariant: joinOptions.colorVariant,
-      selectedWeapon: joinOptions.selectedWeapon,
-      roomCode: derivedCode,
-      isPrivate,
-    });
+      const result = await session.start({
+        deviceId: joinOptions.deviceId,
+        name: joinOptions.name,
+        characterId: joinOptions.characterId,
+        colorVariant: joinOptions.colorVariant,
+        selectedWeapon: joinOptions.selectedWeapon,
+        roomCode: derivedCode,
+        isPrivate,
+      });
 
-    if (!result.ok) {
-      session.stop();
-      this.usingCloudMultiplayer = false;
-      if (isPrivate) {
-        this.lastError =
-          result.error || 'Gagal bergabung ke room privat. Pastikan kode room masih aktif!';
-        this.setStatus('disconnected');
-        return false;
-      }
-      // Hanya bila benar-benar offline/diblokir jaringan total pada Arena Publik, gunakan simulasi mandiri
-      console.warn('[NetworkManager] Cloud arena gagal, fallback ke simulasi offline:', result.error);
-      return this.startLocalArenaFallback(joinOptions);
+      return { session, result };
+    };
+
+    let attempt = await createAndStartSession();
+    if (!attempt.result.ok && !isPrivate && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      attempt.session.stop();
+      await new Promise((r) => setTimeout(r, 450));
+      attempt = await createAndStartSession();
     }
 
-    this.cloudSession = session;
-    this.localPlayerId = session.localPlayerId;
-    this.roomCode = session.roomCode;
+    if (!attempt.result.ok) {
+      attempt.session.stop();
+      this.usingCloudMultiplayer = false;
+      const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (!isPrivate && isBrowserOffline) {
+        return this.startLocalArenaFallback(joinOptions);
+      }
+      this.lastError =
+        attempt.result.error ||
+        (isPrivate
+          ? 'Gagal bergabung ke room privat. Pastikan kode room masih aktif!'
+          : 'Gagal terhubung ke server arena online. Periksa koneksi internetmu lalu tekan Coba Lagi.');
+      this.setStatus('disconnected');
+      return false;
+    }
+
+    this.cloudSession = attempt.session;
+    this.localPlayerId = attempt.session.localPlayerId;
+    this.roomCode = attempt.session.roomCode;
+    this.transportMode = attempt.session.role === 'host' ? 'p2p_host' : 'p2p_guest';
     this.startNetworkInputLoop();
     this.notifyHudImmediate();
     return true;
+  }
+
+  public joinOfflineBotArena(joinOptions: JoinArenaOptions): boolean {
+    this.intentionalLeave = false;
+    this.lastError = '';
+    this.lastJoinOptions = joinOptions;
+    return this.startLocalArenaFallback(joinOptions);
   }
 
   private startLocalArenaFallback(joinOptions: JoinArenaOptions): boolean {
@@ -508,12 +543,13 @@ export class NetworkManager {
 
     this.usingCloudMultiplayer = false;
     this.usingLocalFallback = true;
+    this.transportMode = 'offline';
     const derivedCode =
       joinOptions.roomCode ||
       (joinOptions.roomId && joinOptions.roomId.startsWith('local_')
         ? joinOptions.roomId.replace(/^local_/, '').toUpperCase()
-        : 'PUBLIK');
-    this.roomCode = derivedCode || 'PUBLIK';
+        : 'OFFLINE');
+    this.roomCode = derivedCode || 'OFFLINE';
     this.ping = 14;
     this.isWeakConnection = false;
 
@@ -639,6 +675,7 @@ export class NetworkManager {
 
       this.localPlayerId = this.room.sessionId;
       this.reconnectionToken = this.room.reconnectionToken || '';
+      this.transportMode = 'colyseus';
       this.setStatus('connected');
 
       this.setupRoomEvents();
@@ -698,6 +735,9 @@ export class NetworkManager {
                 hudRelevantChange = true;
               }
             } else {
+              if (existing.isHiddenInGrass !== Boolean(p.isHiddenInGrass) || existing.isDead !== p.isDead) {
+                hudRelevantChange = true;
+              }
               existing.x = p.x;
               existing.z = p.z;
               existing.rotation = p.rotation;

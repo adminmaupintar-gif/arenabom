@@ -33,6 +33,7 @@ interface ArenaHUDProps {
   localPlayer?: PlayerNetState;
   players: PlayerNetState[];
   roomCode: string;
+  isOfflineMode?: boolean;
   ping: number;
   isWeakConnection: boolean;
   networkStatus: NetworkStatus;
@@ -58,6 +59,7 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
   localPlayer,
   players,
   roomCode,
+  isOfflineMode = false,
   ping,
   isWeakConnection,
   networkStatus,
@@ -187,7 +189,10 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
   const myRank = localPlayer
     ? sortedClassroomPlayers.findIndex((p) => p.id === localPlayer.id) + 1
     : 1;
-  const isPrivateRoom = roomCode && roomCode !== 'PUBLIK';
+  const isPublicRoom =
+    !roomCode || roomCode === 'PUBLIK' || roomCode === 'OFFLINE' || roomCode.startsWith('PUB_');
+  const isPrivateRoom = Boolean(roomCode && !isPublicRoom);
+  const humanCount = players.filter((p) => !p.isBot).length;
 
   return (
     <div className="absolute inset-0 pointer-events-none z-20 flex flex-col justify-between pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:p-4 select-none overflow-hidden">
@@ -309,8 +314,12 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
                   {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </>
+            ) : isOfflineMode ? (
+              <span className="text-xs font-extrabold text-amber-300">🤖 LATIHAN OFFLINE</span>
             ) : (
-              <span className="text-xs font-extrabold text-sky-300">🌍 ARENA PUBLIK</span>
+              <span className="text-xs font-extrabold text-sky-300">
+                🌍 {roomCode && roomCode.startsWith('PUB_') ? `PUBLIK (${roomCode})` : 'ARENA PUBLIK'}
+              </span>
             )}
             <button
               onClick={onExitToHome}
@@ -379,7 +388,7 @@ export const ArenaHUD: React.FC<ArenaHUDProps> = ({
                   🏆 KLASEMEN KELAS
                 </span>
                 <span className="text-[10px] text-slate-400 font-bold">
-                  {players.length} Siswa
+                  {humanCount} Asli{players.length > humanCount ? ` • ${players.length - humanCount} Bot` : ''}
                 </span>
               </div>
               <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">

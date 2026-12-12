@@ -527,5 +527,160 @@ describe('9. Simulasi Multiplayer Lintas Pemain (Bertemu, Saling Serang, Bot Din
   });
 });
 
+import {
+  CloudArenaSession,
+  calibrateServerClockOffset,
+  getCalibratedServerNowMs,
+  isServerClockCalibrated,
+  resetServerClockCalibrationForTest,
+} from '../src/services/cloudArena.ts';
+
+describe('10. Sinkronisasi CloudArena (Anti Bias Jam HP, Handshake Join, & Pertemuan Dua Pemain)', () => {
+  it('kalibrasi offset jam server menjaga waktu server akurat meski jam lokal perangkat meleset jauh', () => {
+    resetServerClockCalibrationForTest();
+    expect(isServerClockCalibrated()).toBe(false);
+
+    const realLocalNow = Date.now();
+    // Misal server Firestore berada 90 detik di belakang jam lokal perangkat (+90s clock skew)
+    const simulatedServerTime = realLocalNow - 90_000;
+    calibrateServerClockOffset(simulatedServerTime);
+
+    expect(isServerClockCalibrated()).toBe(true);
+    const calibratedNow = getCalibratedServerNowMs();
+    expect(Math.abs(calibratedNow - simulatedServerTime)).toBeLessThan(200);
+
+    resetServerClockCalibrationForTest();
+  });
+
+  it('Guest hanya dianggap terkonfirmasi setelah Host membalas snapshot berisi ID Guest dan dapat saling melihat + menyerang', () => {
+    const hostPlayers = new Map<string, PlayerNetState>();
+    const hostProjs = new Map<string, ProjectileNetState>();
+    const hostPuddles = new Map<string, FirePuddleNetState>();
+
+    const hostSession = new CloudArenaSession(hostPlayers, hostProjs, hostPuddles, {
+      onStatusChange: () => {},
+      onPing: () => {},
+      onBombExplode: () => {},
+      onRockBounce: () => {},
+      onStatusEffect: () => {},
+      onFloatingDamage: () => {},
+      onPlayerKnockout: () => {},
+      onLivesDepleted: () => {},
+      onSync: () => {},
+    });
+
+    const hostSim = new LocalArenaSimulator(hostPlayers, hostProjs, hostPuddles, {
+      onBombExplode: () => {},
+      onRockBounce: () => {},
+      onStatusEffect: () => {},
+      onFloatingDamage: () => {},
+      onPlayerKnockout: () => {},
+      onLivesDepleted: () => {},
+      onSync: () => {},
+    });
+    hostSim.start({
+      peerId: 'host_cloud_1',
+      deviceId: 'dev_host',
+      name: 'PemainSatu',
+      characterId: 'budi_petualang',
+      colorVariant: 0,
+      selectedWeapon: 'petir',
+      roomCode: 'PUB_01',
+      isPrivate: false,
+      simulateLocalPhysics: true,
+    });
+    hostSim.stop();
+    (hostSession as any).hostSim = hostSim;
+    (hostSession as any).role = 'host';
+    (hostSession as any).localPlayerId = 'host_cloud_1';
+    (hostSession as any).knownSignalMeta.set('guest_cloud_2', { guestName: 'PemainDua' });
+
+    const guestPlayers = new Map<string, PlayerNetState>();
+    const guestProjs = new Map<string, ProjectileNetState>();
+    const guestPuddles = new Map<string, FirePuddleNetState>();
+    const guestSession = new CloudArenaSession(guestPlayers, guestProjs, guestPuddles, {
+      onStatusChange: () => {},
+      onPing: () => {},
+      onBombExplode: () => {},
+      onRockBounce: () => {},
+      onStatusEffect: () => {},
+      onFloatingDamage: () => {},
+      onPlayerKnockout: () => {},
+      onLivesDepleted: () => {},
+      onSync: () => {},
+    });
+    (guestSession as any).role = 'guest';
+    (guestSession as any).localPlayerId = 'guest_cloud_2';
+    guestPlayers.set('guest_cloud_2', {
+      id: 'guest_cloud_2',
+      deviceId: 'dev_guest',
+      name: 'PemainDua',
+      characterId: 'siti_cerdas',
+      colorVariant: 1,
+      x: 0,
+      z: 0,
+      rotation: 0,
+      vx: 0,
+      vz: 0,
+      hp: GAME_CONSTANTS.MAX_HP,
+      maxHp: GAME_CONSTANTS.MAX_HP,
+      lives: GAME_CONSTANTS.STARTING_LIVES,
+      selectedWeapon: 'petir',
+      statusEffect: 'none',
+      statusEffectTimer: 0,
+      isShielded: false,
+      shieldTimer: 0,
+      shieldActivated: false,
+      isHiddenInGrass: false,
+      isDead: false,
+      kills: 0,
+      ping: 20,
+      isBot: false,
+    });
+
+    // 1. Jika snapshot awal Host belum memuat guest_cloud_2, guestConfirmedInSnapshot tetap false
+    const preJoinSnap = (hostSession as any).buildCompactSnapshot();
+    (guestSession as any).applyCompactSnapshot(preJoinSnap);
+    expect((guestSession as any).guestConfirmedInSnapshot).toBe(false);
+
+    // 2. Meski paket 'join' sempat terlewat dan paket 'input' datang lebih dulu, Host auto-mendaftarkan Guest!
+    (hostSession as any).handleGuestMessage(
+      'guest_cloud_2',
+      JSON.stringify({ t: 'input', seq: 1, mx: 0, mz: 0, a: 0, atk: 0 })
+    );
+    expect(hostPlayers.has('guest_cloud_2')).toBe(true);
+    expect(hostPlayers.get('guest_cloud_2')?.name).toBe('PemainDua');
+
+    // 3. Tempatkan kedua pemain pada koordinat berdekatan dan cabut shield untuk menguji saling serang
+    const pHost = hostPlayers.get('host_cloud_1')!;
+    const pGuest = hostPlayers.get('guest_cloud_2')!;
+    pHost.x = 0;
+    pHost.z = 0;
+    pHost.isShielded = false;
+    pGuest.x = 0;
+    pGuest.z = 5;
+    pGuest.isShielded = false;
+
+    const afterJoinSnap = (hostSession as any).buildCompactSnapshot();
+    (guestSession as any).applyCompactSnapshot(afterJoinSnap);
+    expect((guestSession as any).guestConfirmedInSnapshot).toBe(true);
+    expect(guestPlayers.has('host_cloud_1')).toBe(true);
+    expect(guestPlayers.get('host_cloud_1')?.x).toBe(0);
+    expect(guestPlayers.get('guest_cloud_2')?.z).toBe(5);
+
+    // 4. Guest menembak Host via pesan WebRTC -> Host terkena damage dan tersinkron ke Guest
+    (hostSession as any).handleGuestMessage(
+      'guest_cloud_2',
+      JSON.stringify({ t: 'input', seq: 2, mx: 0, mz: 0, a: Math.PI, atk: 1 })
+    );
+    for (let i = 0; i < 15; i++) hostSim.tick();
+
+    const combatSnap = (hostSession as any).buildCompactSnapshot();
+    (guestSession as any).applyCompactSnapshot(combatSnap);
+    expect(pHost.hp).toBeLessThan(GAME_CONSTANTS.MAX_HP);
+    expect(guestPlayers.get('host_cloud_1')?.hp).toBe(pHost.hp);
+  });
+});
+
 
 

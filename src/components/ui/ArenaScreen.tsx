@@ -64,6 +64,7 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
   const [ping, setPing] = useState(22);
   const [isWeak, setIsWeak] = useState(false);
   const [netStatus, setNetStatus] = useState<NetworkStatus>('connecting');
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [localPlayerId, setLocalPlayerId] = useState('');
 
   // Modals & Spectator Mode
@@ -167,6 +168,7 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         if (success) {
           setLocalPlayerId(networkManager.getLocalPlayerId());
           setActiveRoomCode(networkManager.getRoomCode() || roomCode || 'PUBLIK');
+          setIsOfflineMode(networkManager.isOfflineMode());
           lastSeenKillsRef.current = 0;
           if (!matchCountedRef.current && user && user.emailVerified) {
             matchCountedRef.current = true;
@@ -187,6 +189,7 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
       setFirePuddles(Array.from(networkManager.firePuddles.values()));
       setExplosions([...networkManager.explosions]);
       setActiveRoomCode(networkManager.getRoomCode() || roomCode || 'PUBLIK');
+      setIsOfflineMode(networkManager.isOfflineMode());
       setPing(networkManager.getPing());
       setIsWeak(networkManager.getIsWeakConnection());
 
@@ -388,19 +391,40 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         <div className="bg-slate-900 border-4 border-rose-500 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl">
           <h2 className="text-2xl font-black text-rose-400">Gagal Terhubung ke Room</h2>
           <p className="text-sm text-slate-300">{connectError}</p>
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-wrap gap-3 pt-2">
             <button
               onClick={onExitToHome}
-              className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl text-sm cursor-pointer"
+              className="flex-1 min-w-[120px] py-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl text-sm cursor-pointer"
             >
-              Kembali ke Dashboard
+              Kembali
             </button>
             <button
               onClick={() => setRetryToken((t) => t + 1)}
-              className="flex-1 py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-sm cursor-pointer"
+              className="flex-1 min-w-[120px] py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-sm cursor-pointer"
             >
               Coba Lagi
             </button>
+            {roomMode === 'public' && (
+              <button
+                onClick={() => {
+                  networkManager.joinOfflineBotArena({
+                    deviceId: DEVICE_ID,
+                    name: nickname,
+                    characterId,
+                    colorVariant,
+                    selectedWeapon,
+                    isPrivate: false,
+                  });
+                  setConnectError('');
+                  setLocalPlayerId(networkManager.getLocalPlayerId());
+                  setActiveRoomCode(networkManager.getRoomCode());
+                  setIsOfflineMode(true);
+                }}
+                className="w-full py-2.5 bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-sky-300 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Main Mode Latihan Offline (vs Bot)
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -427,6 +451,7 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         localPlayer={localPlayer}
         players={players}
         roomCode={activeRoomCode}
+        isOfflineMode={isOfflineMode}
         ping={ping}
         isWeakConnection={isWeak}
         networkStatus={netStatus}
