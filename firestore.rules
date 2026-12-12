@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9_]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -96,6 +100,123 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidArenaRoom(data) {
+      return data.roomCode is string
+        && isValidRoomCode(data.roomCode)
+        && data.hostPeerId is string
+        && data.hostPeerId.size() >= 4
+        && data.hostPeerId.size() <= 64
+        && data.hostPeerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.hostName is string
+        && data.hostName.size() >= 1
+        && data.hostName.size() <= 12
+        && data.isPrivate is bool
+        && data.status is string
+        && data.status in ['open', 'closed']
+        && data.playerCount is int
+        && data.playerCount >= 0
+        && data.playerCount <= 20
+        && data.maxPlayers is int
+        && data.maxPlayers >= 2
+        && data.maxPlayers <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArenaSignal(data) {
+      return data.guestPeerId is string
+        && data.guestPeerId.size() >= 4
+        && data.guestPeerId.size() <= 64
+        && data.guestPeerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.hostPeerId is string
+        && data.hostPeerId.size() >= 4
+        && data.hostPeerId.size() <= 64
+        && data.hostPeerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.guestName is string
+        && data.guestName.size() >= 1
+        && data.guestName.size() <= 12
+        && data.offerSdp is string
+        && data.offerSdp.size() <= 20000
+        && data.answerSdp is string
+        && data.answerSdp.size() <= 20000
+        && data.status is string
+        && data.status in ['offering', 'answered', 'connected', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRelayInput(data) {
+      return data.peerId is string
+        && data.peerId.size() >= 4
+        && data.peerId.size() <= 64
+        && data.peerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.deviceId is string
+        && isValidId(data.deviceId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 12
+        && data.characterId is string
+        && isValidId(data.characterId)
+        && data.characterId.size() <= 40
+        && data.colorVariant is int
+        && data.colorVariant >= 0
+        && data.colorVariant <= 10
+        && isValidWeapon(data.selectedWeapon)
+        && (data.moveX is int || data.moveX is float)
+        && data.moveX >= -1.5
+        && data.moveX <= 1.5
+        && (data.moveZ is int || data.moveZ is float)
+        && data.moveZ >= -1.5
+        && data.moveZ <= 1.5
+        && (data.aimAngle is int || data.aimAngle is float)
+        && data.aimAngle >= -10.0
+        && data.aimAngle <= 10.0
+        && data.attackSeq is int
+        && data.attackSeq >= 0
+        && data.attackSeq <= 1000000
+        && data.swapWeaponSeq is int
+        && data.swapWeaponSeq >= 0
+        && data.swapWeaponSeq <= 1000000
+        && data.refillLifeSeq is int
+        && data.refillLifeSeq >= 0
+        && data.refillLifeSeq <= 1000000
+        && data.refillLives is int
+        && data.refillLives >= 0
+        && data.refillLives <= 2
+        && data.emoji is string
+        && data.emoji.size() <= 8
+        && data.emojiSeq is int
+        && data.emojiSeq >= 0
+        && data.emojiSeq <= 1000000
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRelayState(data) {
+      return data.hostPeerId is string
+        && data.hostPeerId.size() >= 4
+        && data.hostPeerId.size() <= 64
+        && data.hostPeerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.roomCode is string
+        && isValidRoomCode(data.roomCode)
+        && data.seq is int
+        && data.seq >= 0
+        && data.seq <= 100000000
+        && data.players is list
+        && data.players.size() <= 20
+        && (data.players.size() == 0 || data.players[0] is map)
+        && data.projectiles is list
+        && data.projectiles.size() <= 40
+        && (data.projectiles.size() == 0 || data.projectiles[0] is map)
+        && data.puddles is list
+        && data.puddles.size() <= 30
+        && (data.puddles.size() == 0 || data.puddles[0] is map)
+        && data.events is list
+        && data.events.size() <= 25
+        && (data.events.size() == 0 || data.events[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection: /users/{userId} (Private Owner-Only Profile & Cloud Save) ---
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -135,11 +256,9 @@ service cloud.firestore {
         && incoming().matchesPlayed >= existing().matchesPlayed
         && incoming().matchesPlayed <= existing().matchesPlayed + 20
         && (
-          // Action 1: Update kustomisasi profil & senjata
           incoming().diff(existing()).affectedKeys().hasOnly([
             'nickname', 'characterId', 'colorVariant', 'selectedWeapon', 'updatedAt'
           ]) ||
-          // Action 2: Sinkronisasi progres pertandingan & kuis IPA
           incoming().diff(existing()).affectedKeys().hasOnly([
             'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
             'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'matchesPlayed',
@@ -189,11 +308,9 @@ service cloud.firestore {
         && incoming().totalQuizzesAnswered >= existing().totalQuizzesAnswered
         && incoming().totalQuizzesAnswered <= existing().totalQuizzesAnswered + 50
         && (
-          // Action 1: Sinkronisasi tampilan & senjata pada papan peringkat
           incoming().diff(existing()).affectedKeys().hasOnly([
             'nickname', 'characterId', 'colorVariant', 'selectedWeapon', 'updatedAt'
           ]) ||
-          // Action 2: Pembaruan statistik eliminasi & kuis IPA
           incoming().diff(existing()).affectedKeys().hasOnly([
             'nickname', 'characterId', 'colorVariant', 'selectedWeapon',
             'kills', 'correctAnswersCount', 'totalQuizzesAnswered', 'updatedAt'
@@ -201,6 +318,187 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(entryId) && isOwner(entryId);
+    }
+
+    // --- Collection: /arena_rooms/{roomCode} (Classroom Multiplayer Rooms, Zero PII) ---
+    match /arena_rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isValidRoomCode(roomCode)
+        && isValidArenaRoom(incoming())
+        && incoming().keys().hasAll([
+          'roomCode', 'hostPeerId', 'hostName', 'isPrivate',
+          'status', 'playerCount', 'maxPlayers', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'roomCode', 'hostPeerId', 'hostName', 'isPrivate',
+          'status', 'playerCount', 'maxPlayers', 'createdAt', 'updatedAt'
+        ])
+        && incoming().roomCode == roomCode
+        && incoming().status == 'open'
+        && incoming().playerCount == 1
+        && incoming().maxPlayers == 20
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidRoomCode(roomCode)
+        && isValidArenaRoom(incoming())
+        && incoming().roomCode == existing().roomCode
+        && incoming().isPrivate == existing().isPrivate
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Heartbeat & pembaruan jumlah pemain oleh host
+          incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          // Action 2: Migrasi host atau klaim ulang shard room yang sudah usang/tutup
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'hostPeerId', 'hostName', 'status', 'playerCount', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      // Subcollection: WebRTC Signaling Offer/Answer
+      match /signals/{signalId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+
+        allow list: if isValidRoomCode(roomCode)
+          && existing().hostPeerId is string
+          && request.query.limit != null
+          && request.query.limit <= 25
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+
+        allow create: if isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && isValidArenaSignal(incoming())
+          && incoming().keys().hasAll([
+            'guestPeerId', 'hostPeerId', 'guestName',
+            'offerSdp', 'answerSdp', 'status', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'guestPeerId', 'hostPeerId', 'guestName',
+            'offerSdp', 'answerSdp', 'status', 'createdAt', 'updatedAt'
+          ])
+          && incoming().guestPeerId == signalId
+          && incoming().status == 'offering'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode))
+          && incoming().hostPeerId == get(/databases/$(database)/documents/arena_rooms/$(roomCode)).data.hostPeerId;
+
+        allow update: if isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && isValidArenaSignal(incoming())
+          && incoming().guestPeerId == existing().guestPeerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode))
+          && (
+            // Action 1: Host membalas offer dengan SDP Answer
+            (incoming().hostPeerId == existing().hostPeerId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['answerSdp', 'status', 'updatedAt'])) ||
+            // Action 2: Pembaruan status koneksi
+            (incoming().hostPeerId == existing().hostPeerId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+            // Action 3: Guest mengirim ulang offer (misal setelah migrasi host)
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostPeerId', 'guestName', 'offerSdp', 'answerSdp', 'status', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+      }
+
+      // Subcollection: Hybrid Relay Input (Fallback bila NAT firewall blokir P2P)
+      match /relay_inputs/{peerId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidId(peerId)
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+
+        allow list: if isValidRoomCode(roomCode)
+          && existing().active is bool
+          && request.query.limit != null
+          && request.query.limit <= 25
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+
+        allow create: if isValidRoomCode(roomCode)
+          && isValidId(peerId)
+          && isValidRelayInput(incoming())
+          && incoming().keys().hasAll([
+            'peerId', 'deviceId', 'name', 'characterId', 'colorVariant', 'selectedWeapon',
+            'moveX', 'moveZ', 'aimAngle', 'attackSeq', 'swapWeaponSeq',
+            'refillLifeSeq', 'refillLives', 'emoji', 'emojiSeq', 'active', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'peerId', 'deviceId', 'name', 'characterId', 'colorVariant', 'selectedWeapon',
+            'moveX', 'moveZ', 'aimAngle', 'attackSeq', 'swapWeaponSeq',
+            'refillLifeSeq', 'refillLives', 'emoji', 'emojiSeq', 'active', 'updatedAt'
+          ])
+          && incoming().peerId == peerId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+
+        allow update: if isValidRoomCode(roomCode)
+          && isValidId(peerId)
+          && isValidRelayInput(incoming())
+          && incoming().peerId == existing().peerId
+          && incoming().deviceId == existing().deviceId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'characterId', 'colorVariant', 'selectedWeapon',
+            'moveX', 'moveZ', 'aimAngle', 'attackSeq', 'swapWeaponSeq',
+            'refillLifeSeq', 'refillLives', 'emoji', 'emojiSeq', 'active', 'updatedAt'
+          ]);
+
+        allow delete: if isValidRoomCode(roomCode)
+          && isValidId(peerId)
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+      }
+
+      // Subcollection: Hybrid Relay Snapshot State (Host -> Relay Peers)
+      match /relay_state/{stateId} {
+        allow get: if isValidRoomCode(roomCode)
+          && stateId == 'latest'
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode));
+
+        allow list: if false;
+
+        allow create: if isValidRoomCode(roomCode)
+          && stateId == 'latest'
+          && isValidRelayState(incoming())
+          && incoming().keys().hasAll([
+            'hostPeerId', 'roomCode', 'seq', 'players', 'projectiles', 'puddles', 'events', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'hostPeerId', 'roomCode', 'seq', 'players', 'projectiles', 'puddles', 'events', 'updatedAt'
+          ])
+          && incoming().roomCode == roomCode
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode))
+          && incoming().hostPeerId == get(/databases/$(database)/documents/arena_rooms/$(roomCode)).data.hostPeerId;
+
+        allow update: if isValidRoomCode(roomCode)
+          && stateId == 'latest'
+          && isValidRelayState(incoming())
+          && incoming().roomCode == existing().roomCode
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/arena_rooms/$(roomCode))
+          && incoming().hostPeerId == get(/databases/$(database)/documents/arena_rooms/$(roomCode)).data.hostPeerId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'hostPeerId', 'seq', 'players', 'projectiles', 'puddles', 'events', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
     }
   }
 }

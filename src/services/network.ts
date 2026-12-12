@@ -9,6 +9,11 @@ import {
 import { checkArenaCollision, GAME_CONSTANTS, isPointInGrassPatch } from '../../shared/arena.ts';
 import { soundManager } from './audio.ts';
 import { LocalArenaSimulator } from './localArena.ts';
+import {
+  CloudArenaSession,
+  createCloudPrivateRoom,
+  lookupCloudRoomByCode,
+} from './cloudArena.ts';
 
 export type NetworkStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -49,65 +54,8 @@ export interface JoinArenaOptions {
   colorVariant: number;
   selectedWeapon: WeaponType;
   roomId?: string;
+  roomCode?: string;
   isPrivate?: boolean;
-}
-
-interface LocalRoomRecord {
-  roomCode: string;
-  roomId: string;
-  hostName: string;
-  createdAt: number;
-}
-
-const LOCAL_ROOMS_STORAGE_KEY = 'maupintar_local_rooms_v1';
-const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-function generateLocalRoomCode(): string {
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
-  }
-  return code;
-}
-
-function readLocalRoomsRegistry(): Record<string, LocalRoomRecord> {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(LOCAL_ROOMS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, LocalRoomRecord>;
-    const now = Date.now();
-    const cleaned: Record<string, LocalRoomRecord> = {};
-    for (const [k, rec] of Object.entries(parsed)) {
-      // Simpan room lokal aktif maksimal 12 jam
-      if (rec && now - (rec.createdAt || 0) < 12 * 60 * 60 * 1000) {
-        cleaned[k] = rec;
-      }
-    }
-    return cleaned;
-  } catch {
-    return {};
-  }
-}
-
-function saveLocalRoomRecord(record: LocalRoomRecord): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    const registry = readLocalRoomsRegistry();
-    registry[record.roomCode] = record;
-    window.localStorage.setItem(LOCAL_ROOMS_STORAGE_KEY, JSON.stringify(registry));
-  } catch {
-    // Abaikan jika browser dalam mode privat yang membatasi storage
-  }
-  try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel('maupintar_local_rooms');
-      bc.postMessage({ type: 'room_created', record });
-      bc.close();
-    }
-  } catch {
-    // Abaikan pada browser lama tanpa BroadcastChannel
-  }
 }
 
 export function getApiBaseUrl(): string {
@@ -125,9 +73,10 @@ export class NetworkManager {
   private client: Client;
   private room: Room<any> | null = null;
   private localSimulator: LocalArenaSimulator | null = null;
+  private cloudSession: CloudArenaSession | null = null;
   private usingLocalFallback = false;
+  private usingCloudMultiplayer = false;
   private backendAvailableCache: { ok: boolean; checkedAt: number } | null = null;
-  private memoryLocalRooms: Map<string, LocalRoomRecord> = new Map();
 
   private reconnectionToken = '';
   private status: NetworkStatus = 'disconnected';
@@ -172,20 +121,6 @@ export class NetworkManager {
   constructor() {
     const serverUrl = this.determineServerUrl();
     this.client = new Client(serverUrl);
-
-    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
-      try {
-        const bc = new BroadcastChannel('maupintar_local_rooms');
-        bc.onmessage = (ev) => {
-          if (ev?.data?.type === 'room_created' && ev.data.record) {
-            const rec = ev.data.record as LocalRoomRecord;
-            this.memoryLocalRooms.set(rec.roomCode, rec);
-          }
-        };
-      } catch {
-        // ignore
-      }
-    }
   }
 
   private determineServerUrl(): string {
@@ -215,7 +150,7 @@ export class NetworkManager {
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 3500) : null;
 
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/health`, {
@@ -241,10 +176,14 @@ export class NetworkManager {
   }
 
   public isUsingLocalFallback(): boolean {
-    return this.usingLocalFallback;
+    return this.usingLocalFallback || this.usingCloudMultiplayer;
   }
 
   public applyLocalLifeRefill(newLives: number): void {
+    if (this.cloudSession) {
+      this.cloudSession.refillLife(newLives);
+      return;
+    }
     if (this.localSimulator) {
       this.localSimulator.refillLocalLife(newLives);
       return;
@@ -257,6 +196,10 @@ export class NetworkManager {
   }
 
   public applyLocalWeaponChange(newWeapon: WeaponType): void {
+    if (this.cloudSession) {
+      this.cloudSession.changeWeapon(newWeapon);
+      return;
+    }
     if (this.localSimulator) {
       this.localSimulator.changeLocalWeapon(newWeapon);
       return;
@@ -333,19 +276,6 @@ export class NetworkManager {
     }
   }
 
-  private createLocalPrivateRoomRecord(hostName: string, requestedCode?: string): LocalRoomRecord {
-    const roomCode = (requestedCode || generateLocalRoomCode()).toUpperCase();
-    const record: LocalRoomRecord = {
-      roomCode,
-      roomId: `local_${roomCode}`,
-      hostName: hostName || 'Host',
-      createdAt: Date.now(),
-    };
-    this.memoryLocalRooms.set(roomCode, record);
-    saveLocalRoomRecord(record);
-    return record;
-  }
-
   public async createPrivateRoom(hostName: string): Promise<{
     ok: boolean;
     roomCode?: string;
@@ -380,23 +310,16 @@ export class NetworkManager {
           }
         }
       } catch (err) {
-        console.warn('[NetworkManager] Server room tidak merespons, beralih ke room mandiri:', err);
+        console.warn('[NetworkManager] Server Colyseus tidak merespons, beralih ke Cloud Room:', err);
       }
     }
 
-    // Fallback mulus untuk Vercel / Static Hosting agar tombol Buat Room selalu berhasil!
-    const localRec = this.createLocalPrivateRoomRecord(hostName);
-    return {
-      ok: true,
-      roomCode: localRec.roomCode,
-      roomId: localRec.roomId,
-      hostName: localRec.hostName,
-      isLocalMode: true,
-    };
+    // Hosting statis (Vercel / Cloudflare / dll): gunakan Firestore Cloud Room nyata lintas perangkat!
+    return await createCloudPrivateRoom(hostName);
   }
 
   public async lookupRoomByCode(code: string): Promise<RoomLookupResult> {
-    const cleaned = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const cleaned = code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
     if (cleaned.length < 4 || cleaned.length > 8) {
       return { exists: false, error: 'Masukkan 4–8 karakter kode room huruf/angka.' };
     }
@@ -409,43 +332,23 @@ export class NetworkManager {
         const ct = res.headers.get('content-type') || '';
         if (ct.includes('application/json')) {
           const data = await res.json();
-          if (!res.ok) {
-            return { exists: false, error: data.error || 'Kode room tidak ditemukan.' };
+          if (res.ok && data?.exists) {
+            return data as RoomLookupResult;
           }
-          return data as RoomLookupResult;
+          if (res.status === 404 || res.status === 400) {
+            // Cek Firestore Cloud Room bila kode dibuat via Cloud Room
+            const cloudRes = await lookupCloudRoomByCode(cleaned);
+            if (cloudRes.exists) return cloudRes;
+            return { exists: false, error: data?.error || 'Kode room tidak ditemukan.' };
+          }
         }
       } catch (err) {
-        console.warn('[NetworkManager] Lookup server gagal, memeriksa mode lokal:', err);
+        console.warn('[NetworkManager] Lookup server gagal, memeriksa Cloud Room:', err);
       }
     }
 
-    // Fallback Vercel / Offline: cek registrasi room lokal atau validasi format kode undangan
-    const memRec = this.memoryLocalRooms.get(cleaned);
-    const storageRec = readLocalRoomsRegistry()[cleaned];
-    const matched = memRec || storageRec;
-
-    if (matched) {
-      return {
-        exists: true,
-        roomId: matched.roomId,
-        roomCode: matched.roomCode,
-        hostName: matched.hostName,
-        playerCount: 1,
-        maxPlayers: GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM,
-        isLocalMode: true,
-      };
-    }
-
-    const createdLocal = this.createLocalPrivateRoomRecord(`Host ${cleaned}`, cleaned);
-    return {
-      exists: true,
-      roomId: createdLocal.roomId,
-      roomCode: createdLocal.roomCode,
-      hostName: createdLocal.hostName,
-      playerCount: 1,
-      maxPlayers: GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM,
-      isLocalMode: true,
-    };
+    // Vercel / Static Hosting: selalu verifikasi kode room secara nyata di Firestore!
+    return await lookupCloudRoomByCode(cleaned);
   }
 
   private pushBombExplosion(x: number, z: number, radius: number) {
@@ -507,19 +410,109 @@ export class NetworkManager {
     this.notifyHudImmediate();
   }
 
-  private startLocalArenaFallback(joinOptions: JoinArenaOptions): boolean {
+  private async startCloudMultiplayer(joinOptions: JoinArenaOptions): Promise<boolean> {
     this.stopPingLoop();
     this.stopNetworkInputLoop();
     if (this.localSimulator) {
       this.localSimulator.stop();
       this.localSimulator = null;
     }
+    if (this.cloudSession) {
+      this.cloudSession.stop();
+      this.cloudSession = null;
+    }
 
+    this.usingLocalFallback = false;
+    this.usingCloudMultiplayer = true;
+
+    const derivedCode = joinOptions.roomCode
+      ? joinOptions.roomCode.toUpperCase()
+      : joinOptions.roomId && joinOptions.roomId.startsWith('cloud_')
+      ? joinOptions.roomId.replace(/^cloud_/, '').toUpperCase()
+      : undefined;
+
+    const isPrivate = Boolean(joinOptions.isPrivate || derivedCode);
+
+    const session = new CloudArenaSession(this.players, this.projectiles, this.firePuddles, {
+      onStatusChange: (s) => this.setStatus(s),
+      onPing: (pingMs, weak) => {
+        this.ping = pingMs;
+        this.isWeakConnection = weak;
+        this.notifyHudThrottled();
+      },
+      onBombExplode: (d) => this.pushBombExplosion(d.x, d.z, d.radius),
+      onRockBounce: (d) => this.pushRockBounce(d.x, d.z),
+      onStatusEffect: (d) => {
+        if (d.type === 'frozen') soundManager.playIceFreeze();
+      },
+      onFloatingDamage: (d) => this.pushFloatingDamage(d),
+      onPlayerKnockout: (d) => {
+        soundManager.playKnockoutStars();
+        this.recentKnockout = { ...d, timestamp: Date.now() };
+        this.notifyHudImmediate();
+      },
+      onLivesDepleted: () => {
+        if (this.onLivesDepletedCallback) {
+          this.onLivesDepletedCallback();
+        }
+      },
+      onSync: (immediate) => {
+        if (immediate) this.notifyHudImmediate();
+        else this.notifyHudThrottled();
+      },
+    });
+
+    const result = await session.start({
+      deviceId: joinOptions.deviceId,
+      name: joinOptions.name,
+      characterId: joinOptions.characterId,
+      colorVariant: joinOptions.colorVariant,
+      selectedWeapon: joinOptions.selectedWeapon,
+      roomCode: derivedCode,
+      isPrivate,
+    });
+
+    if (!result.ok) {
+      session.stop();
+      this.usingCloudMultiplayer = false;
+      if (isPrivate) {
+        this.lastError =
+          result.error || 'Gagal bergabung ke room privat. Pastikan kode room masih aktif!';
+        this.setStatus('disconnected');
+        return false;
+      }
+      // Hanya bila benar-benar offline/diblokir jaringan total pada Arena Publik, gunakan simulasi mandiri
+      console.warn('[NetworkManager] Cloud arena gagal, fallback ke simulasi offline:', result.error);
+      return this.startLocalArenaFallback(joinOptions);
+    }
+
+    this.cloudSession = session;
+    this.localPlayerId = session.localPlayerId;
+    this.roomCode = session.roomCode;
+    this.startNetworkInputLoop();
+    this.notifyHudImmediate();
+    return true;
+  }
+
+  private startLocalArenaFallback(joinOptions: JoinArenaOptions): boolean {
+    this.stopPingLoop();
+    this.stopNetworkInputLoop();
+    if (this.cloudSession) {
+      this.cloudSession.stop();
+      this.cloudSession = null;
+    }
+    if (this.localSimulator) {
+      this.localSimulator.stop();
+      this.localSimulator = null;
+    }
+
+    this.usingCloudMultiplayer = false;
     this.usingLocalFallback = true;
     const derivedCode =
-      joinOptions.roomId && joinOptions.roomId.startsWith('local_')
+      joinOptions.roomCode ||
+      (joinOptions.roomId && joinOptions.roomId.startsWith('local_')
         ? joinOptions.roomId.replace(/^local_/, '').toUpperCase()
-        : 'PUBLIK';
+        : 'PUBLIK');
     this.roomCode = derivedCode || 'PUBLIK';
     this.ping = 14;
     this.isWeakConnection = false;
@@ -559,7 +552,7 @@ export class NetworkManager {
       colorVariant: joinOptions.colorVariant,
       selectedWeapon: joinOptions.selectedWeapon,
       roomCode: this.roomCode,
-      isPrivate: Boolean(joinOptions.isPrivate || (joinOptions.roomId && joinOptions.roomId.startsWith('local_'))),
+      isPrivate: Boolean(joinOptions.isPrivate),
     });
 
     this.localPlayerId = this.localSimulator.localPlayerId;
@@ -582,11 +575,16 @@ export class NetworkManager {
         clearTimeout(this.reconnectTimeout);
         this.reconnectTimeout = null;
       }
+      if (this.cloudSession) {
+        this.cloudSession.stop();
+        this.cloudSession = null;
+      }
       if (this.localSimulator) {
         this.localSimulator.stop();
         this.localSimulator = null;
       }
       this.usingLocalFallback = false;
+      this.usingCloudMultiplayer = false;
 
       if (this.room) {
         try {
@@ -600,12 +598,13 @@ export class NetworkManager {
 
       this.setStatus('connecting');
 
-      const { roomId, isPrivate: _isPriv, ...playerOptions } = joinOptions;
-      const isExplicitLocalRoom = Boolean(roomId && roomId.startsWith('local_'));
-      const backendLive = isExplicitLocalRoom ? false : await this.checkBackendAvailable(true);
+      const { roomId, roomCode: _rc, isPrivate: _isPriv, ...playerOptions } = joinOptions;
+      const isExplicitCloudRoom = Boolean(roomId && roomId.startsWith('cloud_'));
+      const backendLive = isExplicitCloudRoom ? false : await this.checkBackendAvailable(true);
 
-      if (isExplicitLocalRoom || !backendLive) {
-        return this.startLocalArenaFallback(joinOptions);
+      // Saat berjalan di Vercel / hosting statis (tanpa Node Colyseus), sambungkan lewat Cloud Multiplayer!
+      if (isExplicitCloudRoom || !backendLive) {
+        return await this.startCloudMultiplayer(joinOptions);
       }
 
       const tryConnectWs = async () => {
@@ -621,7 +620,6 @@ export class NetworkManager {
       try {
         this.room = await tryConnectWs();
       } catch (firstErr: any) {
-        // Ulangi sekali setelah jeda singkat bila terjadi gangguan jaringan sesaat
         await new Promise((r) => setTimeout(r, 600));
         try {
           this.room = await tryConnectWs();
@@ -634,8 +632,8 @@ export class NetworkManager {
             this.setStatus('disconnected');
             return false;
           }
-          console.warn('[NetworkManager] Koneksi WebSocket publik gagal, memakai Mode Arena Mandiri:', wsErr);
-          return this.startLocalArenaFallback(joinOptions);
+          console.warn('[NetworkManager] Koneksi WebSocket publik gagal, beralih ke Cloud Multiplayer:', wsErr);
+          return await this.startCloudMultiplayer(joinOptions);
         }
       }
 
@@ -676,7 +674,6 @@ export class NetworkManager {
           const existing = this.players.get(key);
           if (existing) {
             if (key === this.localPlayerId) {
-              // Rekonsiliasi lembut berbasis nomor urut input agar tidak menarik mundur saat sinyal lemah!
               const dx = p.x - existing.x;
               const dz = p.z - existing.z;
               const dist = Math.hypot(dx, dz);
@@ -898,7 +895,7 @@ export class NetworkManager {
       console.log(`[NetworkManager] Koneksi terputus (code ${code})`);
       this.stopPingLoop();
       this.stopNetworkInputLoop();
-      if (this.intentionalLeave || this.usingLocalFallback) return;
+      if (this.intentionalLeave || this.usingLocalFallback || this.usingCloudMultiplayer) return;
 
       this.setStatus('reconnecting');
       this.attemptReconnect();
@@ -912,7 +909,7 @@ export class NetworkManager {
   private attemptReconnect() {
     if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
     this.reconnectTimeout = setTimeout(async () => {
-      if (this.intentionalLeave || this.usingLocalFallback) return;
+      if (this.intentionalLeave || this.usingLocalFallback || this.usingCloudMultiplayer) return;
       try {
         if (this.reconnectionToken) {
           this.room = await this.client.reconnect(this.reconnectionToken);
@@ -968,7 +965,13 @@ export class NetworkManager {
   private startNetworkInputLoop() {
     this.stopNetworkInputLoop();
     this.localInputInterval = setInterval(() => {
-      if (!this.room || this.status !== 'connected') return;
+      const hasColyseus = Boolean(this.room && this.status === 'connected');
+      const hasCloudGuest = Boolean(
+        this.cloudSession &&
+          this.cloudSession.role === 'guest' &&
+          (this.status === 'connected' || this.status === 'reconnecting')
+      );
+      if (!hasColyseus && !hasCloudGuest) return;
 
       const { moveX, moveZ, aimAngle } = this.localInput;
       const isMoving = Math.hypot(moveX, moveZ) > 0.05;
@@ -991,14 +994,18 @@ export class NetworkManager {
         const attack = this.pendingAttack;
         this.pendingAttack = false;
 
-        this.room.send('input', {
-          seq: this.inputSeq,
-          moveX,
-          moveZ,
-          aimAngle,
-          attack,
-          timestamp: Date.now(),
-        });
+        if (this.cloudSession) {
+          this.cloudSession.sendInput(moveX, moveZ, aimAngle, attack, this.inputSeq);
+        } else if (this.room) {
+          this.room.send('input', {
+            seq: this.inputSeq,
+            moveX,
+            moveZ,
+            aimAngle,
+            attack,
+            timestamp: Date.now(),
+          });
+        }
       }
     }, 45);
   }
@@ -1089,6 +1096,24 @@ export class NetworkManager {
       return;
     }
 
+    if (this.cloudSession) {
+      if (this.cloudSession.role === 'host') {
+        this.pendingAttack = false;
+        this.inputSeq++;
+        this.cloudSession.sendInput(moveX, moveZ, aimAngle, attack, this.inputSeq);
+        return;
+      }
+      if (attack || wasMoving !== nowMoving) {
+        this.inputSeq++;
+        this.lastNetworkInputSentAt = performance.now();
+        this.lastSentAimAngle = aimAngle;
+        this.lastSentMoving = nowMoving;
+        this.pendingAttack = false;
+        this.cloudSession.sendInput(moveX, moveZ, aimAngle, attack, this.inputSeq);
+      }
+      return;
+    }
+
     if ((attack || wasMoving !== nowMoving) && this.room && this.status === 'connected') {
       this.inputSeq++;
       this.lastNetworkInputSentAt = performance.now();
@@ -1107,6 +1132,10 @@ export class NetworkManager {
   }
 
   public sendEmoji(emoji: string) {
+    if (this.cloudSession) {
+      this.cloudSession.sendEmoji(emoji);
+      return;
+    }
     if (this.localSimulator) {
       this.localSimulator.sendEmoji(emoji);
       return;
@@ -1123,11 +1152,16 @@ export class NetworkManager {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
+    if (this.cloudSession) {
+      this.cloudSession.stop();
+      this.cloudSession = null;
+    }
     if (this.localSimulator) {
       this.localSimulator.stop();
       this.localSimulator = null;
     }
     this.usingLocalFallback = false;
+    this.usingCloudMultiplayer = false;
 
     if (this.room) {
       try {

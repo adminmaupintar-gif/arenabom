@@ -158,6 +158,7 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
         colorVariant,
         selectedWeapon,
         roomId: roomMode === 'public' ? undefined : roomId,
+        roomCode: roomMode === 'public' ? undefined : roomCode,
         isPrivate: roomMode !== 'public',
       })
       .then((success) => {
@@ -212,8 +213,14 @@ export const ArenaScreen: React.FC<ArenaScreenProps> = ({
       }
     });
 
+    const handlePageHide = () => {
+      networkManager.leave();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
     return () => {
       mounted = false;
+      window.removeEventListener('pagehide', handlePageHide);
       if (syncTimerRef.current) {
         clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;

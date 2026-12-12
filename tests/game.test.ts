@@ -332,4 +332,200 @@ describe('8. Titik Spawn Tersebar, Ukuran Proyektil 2x Lipat, dan Radar Minimap 
   });
 });
 
+import { LocalArenaSimulator } from '../src/services/localArena.ts';
+import type { FirePuddleNetState, PlayerNetState, ProjectileNetState } from '../shared/types.ts';
+
+describe('9. Simulasi Multiplayer Lintas Pemain (Bertemu, Saling Serang, Bot Dinamis & Migrasi)', () => {
+  const createSim = () => {
+    const players = new Map<string, PlayerNetState>();
+    const projectiles = new Map<string, ProjectileNetState>();
+    const puddles = new Map<string, FirePuddleNetState>();
+    const events: string[] = [];
+    const sim = new LocalArenaSimulator(players, projectiles, puddles, {
+      onBombExplode: () => events.push('bomb_explode'),
+      onRockBounce: () => events.push('rock_bounce'),
+      onStatusEffect: () => events.push('status_effect'),
+      onFloatingDamage: (d) => events.push(`dmg:${d.targetId}:${d.damage}`),
+      onPlayerKnockout: (d) => events.push(`ko:${d.victimId}`),
+      onLivesDepleted: () => events.push('local_depleted'),
+      onPlayerLivesDepleted: (pid) => events.push(`depleted:${pid}`),
+      onSync: () => {},
+    });
+    return { sim, players, projectiles, puddles, events };
+  };
+
+  it('arena publik mengganti bot secara otomatis saat semakin banyak pemain asli bergabung', () => {
+    const { sim, players } = createSim();
+    sim.start({
+      peerId: 'host_1',
+      deviceId: 'dev_host_1',
+      name: 'Siswa1',
+      characterId: 'budi_petualang',
+      colorVariant: 0,
+      selectedWeapon: 'bom',
+      roomCode: 'PUB_01',
+      isPrivate: false,
+      simulateLocalPhysics: true,
+    });
+    sim.stop();
+
+    expect(Array.from(players.values()).filter((p) => !p.isBot).length).toBe(1);
+    expect(Array.from(players.values()).filter((p) => p.isBot).length).toBe(4);
+
+    sim.addRemotePlayer({
+      id: 'guest_2',
+      deviceId: 'dev_guest_2',
+      name: 'Siswa2',
+      characterId: 'siti_cerdas',
+      colorVariant: 1,
+      selectedWeapon: 'petir',
+    });
+    expect(Array.from(players.values()).filter((p) => !p.isBot).length).toBe(2);
+    expect(Array.from(players.values()).filter((p) => p.isBot).length).toBe(3);
+
+    for (let i = 3; i <= 5; i++) {
+      sim.addRemotePlayer({
+        id: `guest_${i}`,
+        deviceId: `dev_guest_${i}`,
+        name: `Siswa${i}`,
+        characterId: 'budi_petualang',
+        colorVariant: 0,
+        selectedWeapon: 'batu',
+      });
+    }
+    expect(Array.from(players.values()).filter((p) => !p.isBot).length).toBe(5);
+    expect(Array.from(players.values()).filter((p) => p.isBot).length).toBe(0);
+  });
+
+  it('room privat tetap mempertahankan maksimal 1 bot dan mendukung hingga 20 pemain total', () => {
+    const { sim, players } = createSim();
+    sim.start({
+      peerId: 'host_priv',
+      deviceId: 'dev_priv_1',
+      name: 'KetuaKelas',
+      characterId: 'budi_petualang',
+      colorVariant: 0,
+      selectedWeapon: 'api',
+      roomCode: 'K7M9P2',
+      isPrivate: true,
+      simulateLocalPhysics: true,
+    });
+    sim.stop();
+
+    expect(Array.from(players.values()).filter((p) => p.isBot).length).toBe(1);
+    sim.addRemotePlayer({
+      id: 'guest_priv_2',
+      deviceId: 'dev_priv_2',
+      name: 'Teman1',
+      characterId: 'robo_z',
+      colorVariant: 2,
+      selectedWeapon: 'es',
+    });
+    expect(Array.from(players.values()).filter((p) => !p.isBot).length).toBe(2);
+    expect(Array.from(players.values()).filter((p) => p.isBot).length).toBe(1);
+  });
+
+  it('dua pemain asli pada koordinat berdekatan dapat saling bergerak dan saling melukai secara real-time', () => {
+    const { sim, players, events } = createSim();
+    sim.start({
+      peerId: 'host_a',
+      deviceId: 'dev_a',
+      name: 'Andi',
+      characterId: 'budi_petualang',
+      colorVariant: 0,
+      selectedWeapon: 'petir',
+      roomCode: 'ABCD12',
+      isPrivate: true,
+      simulateLocalPhysics: true,
+    });
+    sim.stop();
+
+    const guest = sim.addRemotePlayer({
+      id: 'guest_b',
+      deviceId: 'dev_b',
+      name: 'Bela',
+      characterId: 'siti_cerdas',
+      colorVariant: 1,
+      selectedWeapon: 'petir',
+    });
+    expect(guest).not.toBeNull();
+
+    const host = players.get('host_a')!;
+    host.x = 0;
+    host.z = 0;
+    host.isShielded = false;
+    host.shieldTimer = 0;
+
+    guest!.x = 0;
+    guest!.z = 5;
+    guest!.isShielded = false;
+    guest!.shieldTimer = 0;
+
+    const beforeGuestZ = guest!.z;
+    sim.handlePlayerInput('guest_b', 1, 0, Math.PI, false, 1);
+    sim.tick();
+    expect(guest!.x).toBeGreaterThan(0);
+    expect(guest!.z).toBeCloseTo(beforeGuestZ, 1);
+
+    guest!.x = 0;
+    guest!.z = 5;
+    sim.handlePlayerInput('guest_b', 0, 0, Math.PI, false, 2);
+
+    sim.handlePlayerInput('host_a', 0, 0, 0, true, 1);
+    for (let step = 0; step < 15; step++) {
+      sim.tick();
+    }
+
+    expect(guest!.hp).toBeLessThan(GAME_CONSTANTS.MAX_HP);
+    expect(events.some((e) => e.startsWith('dmg:guest_b:'))).toBe(true);
+
+    sim.handlePlayerInput('guest_b', 0, 0, Math.PI, true, 3);
+    for (let step = 0; step < 15; step++) {
+      sim.tick();
+    }
+
+    expect(host.hp).toBeLessThan(GAME_CONSTANTS.MAX_HP);
+    expect(events.some((e) => e.startsWith('dmg:host_a:'))).toBe(true);
+  });
+
+  it('snapshot export dan import memindahkan status pemain secara utuh saat Host Migration', () => {
+    const { sim, players } = createSim();
+    sim.start({
+      peerId: 'host_old',
+      deviceId: 'dev_old',
+      name: 'HostLama',
+      characterId: 'budi_petualang',
+      colorVariant: 0,
+      selectedWeapon: 'bom',
+      roomCode: 'MIGR01',
+      isPrivate: true,
+      simulateLocalPhysics: true,
+    });
+    sim.stop();
+
+    const guest = sim.addRemotePlayer({
+      id: 'guest_next',
+      deviceId: 'dev_next',
+      name: 'HostBaru',
+      characterId: 'siti_cerdas',
+      colorVariant: 2,
+      selectedWeapon: 'api',
+    })!;
+    guest.kills = 4;
+    guest.hp = 68;
+
+    const snap = sim.exportSnapshot();
+    const { sim: migratedSim, players: migratedPlayers } = createSim();
+    migratedSim.startFromSnapshot(snap, 'guest_next', true);
+    migratedSim.stop();
+
+    const migratedGuest = migratedPlayers.get('guest_next');
+    expect(migratedGuest?.kills).toBe(4);
+    expect(migratedGuest?.hp).toBe(68);
+    expect(migratedSim.localPlayerId).toBe('guest_next');
+    expect(players.size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+
 

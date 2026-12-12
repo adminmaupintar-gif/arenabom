@@ -35,7 +35,28 @@ export interface LocalArenaCallbacks {
     timestamp: number;
   }) => void;
   onLivesDepleted: () => void;
+  onPlayerLivesDepleted?: (playerId: string) => void;
   onSync: () => void;
+}
+
+export interface SimulatorStartOptions {
+  peerId?: string;
+  deviceId: string;
+  name: string;
+  characterId: string;
+  colorVariant: number;
+  selectedWeapon: WeaponType;
+  roomCode: string;
+  isPrivate?: boolean;
+  simulateLocalPhysics?: boolean;
+}
+
+export interface SimulatorSnapshot {
+  roomCode: string;
+  isPrivate: boolean;
+  players: PlayerNetState[];
+  projectiles: ProjectileNetState[];
+  firePuddles: FirePuddleNetState[];
 }
 
 interface InternalCooldown {
@@ -48,20 +69,26 @@ interface InternalCooldown {
   spawnZ: number;
 }
 
+const BOT_WEAPONS: WeaponType[] = ['bom', 'es', 'api', 'batu', 'lumpur', 'petir'];
+const BOT_NAMES = ['Kancil Pintar', 'Robo Kilat', 'Dino Tangguh', 'Ninja Bayang', 'Kucing Oren'];
+
 export class LocalArenaSimulator {
   public players: Map<string, PlayerNetState>;
   public projectiles: Map<string, ProjectileNetState>;
   public firePuddles: Map<string, FirePuddleNetState>;
   public localPlayerId: string;
   public roomCode: string;
+  public isPrivateRoom = false;
 
   private callbacks: LocalArenaCallbacks;
   private cooldowns: Map<string, InternalCooldown> = new Map();
   private loopId: ReturnType<typeof setInterval> | null = null;
   private projCounter = 1;
   private puddleCounter = 1;
+  private botCounter = 1;
   private lastTickAt = Date.now();
   private botTargetAngles: Map<string, number> = new Map();
+  private simulateLocalPhysics = false;
 
   constructor(
     playersMap: Map<string, PlayerNetState>,
@@ -77,25 +104,22 @@ export class LocalArenaSimulator {
     this.roomCode = 'PUBLIK';
   }
 
-  public start(options: {
-    deviceId: string;
-    name: string;
-    characterId: string;
-    colorVariant: number;
-    selectedWeapon: WeaponType;
-    roomCode: string;
-    isPrivate?: boolean;
-  }) {
+  public start(options: SimulatorStartOptions) {
     this.stop();
     this.players.clear();
     this.projectiles.clear();
     this.firePuddles.clear();
     this.cooldowns.clear();
+    this.botTargetAngles.clear();
 
     this.roomCode = options.roomCode || 'PUBLIK';
-    this.localPlayerId = `local_${options.deviceId.slice(0, 8)}`;
+    this.isPrivateRoom = Boolean(
+      options.isPrivate || (this.roomCode && !this.roomCode.startsWith('PUB'))
+    );
+    this.simulateLocalPhysics = Boolean(options.simulateLocalPhysics);
+    this.localPlayerId = options.peerId || `local_${options.deviceId.slice(0, 8)}`;
 
-    const spawn = this.getFarthestSpawnPoint();
+    const spawn = this.getFarthestSpawnPoint(this.localPlayerId);
     const localPlayer: PlayerNetState = {
       id: this.localPlayerId,
       deviceId: options.deviceId,
@@ -134,23 +158,126 @@ export class LocalArenaSimulator {
       spawnZ: spawn.z,
     });
 
-    // Room privat kode unik: tepat 1 bot; Arena publik: 4 bot saat mode mandiri
-    const isPrivate = Boolean(options.isPrivate || (this.roomCode && this.roomCode !== 'PUBLIK'));
-    const botCount = isPrivate
-      ? GAME_CONSTANTS.PRIVATE_BOT_COUNT
-      : Math.max(4, GAME_CONSTANTS.MIN_BOTS);
-    const botWeapons: WeaponType[] = ['bom', 'es', 'api', 'batu', 'lumpur', 'petir'];
-    const botNames = ['Kancil Pintar', 'Robo Kilat', 'Dino Tangguh', 'Ninja Bayang', 'Kucing Oren'];
+    this.syncBotsForRoom();
 
-    for (let i = 0; i < botCount; i++) {
-      const botId = `bot_${i + 1}`;
+    this.lastTickAt = Date.now();
+    this.loopId = setInterval(() => this.tick(), 40);
+    this.callbacks.onSync();
+  }
+
+  /**
+   * Memulai ulang simulator sebagai Host baru dari snapshot terakhir (Host Migration)
+   * tanpa menghilangkan posisi, HP, nyawa, atau kill pemain lain.
+   */
+  public startFromSnapshot(
+    snapshot: SimulatorSnapshot,
+    newLocalPeerId: string,
+    simulateLocalPhysics = false
+  ) {
+    this.stop();
+    this.players.clear();
+    this.projectiles.clear();
+    this.firePuddles.clear();
+    this.cooldowns.clear();
+    this.botTargetAngles.clear();
+
+    this.roomCode = snapshot.roomCode || 'PUBLIK';
+    this.isPrivateRoom = Boolean(snapshot.isPrivate);
+    this.localPlayerId = newLocalPeerId;
+    this.simulateLocalPhysics = simulateLocalPhysics;
+
+    const now = Date.now();
+    for (const p of snapshot.players) {
+      this.players.set(p.id, { ...p });
+      this.cooldowns.set(p.id, {
+        lastAttackTime: p.isBot ? now + Math.random() * 1200 : 0,
+        lastBurnTickTime: 0,
+        lastMudTickTime: 0,
+        freezeImmunityTimer: 0,
+        grassRevealUntil: 0,
+        spawnX: p.x,
+        spawnZ: p.z,
+      });
+    }
+
+    for (const proj of snapshot.projectiles) {
+      this.projectiles.set(proj.id, { ...proj });
+    }
+
+    for (const pud of snapshot.firePuddles) {
+      if (pud.expiresAt > now) {
+        this.firePuddles.set(pud.id, { ...pud });
+      }
+    }
+
+    this.syncBotsForRoom();
+
+    this.lastTickAt = now;
+    this.loopId = setInterval(() => this.tick(), 40);
+    this.callbacks.onSync();
+  }
+
+  public exportSnapshot(): SimulatorSnapshot {
+    return {
+      roomCode: this.roomCode,
+      isPrivate: this.isPrivateRoom,
+      players: Array.from(this.players.values()).map((p) => ({ ...p })),
+      projectiles: Array.from(this.projectiles.values()).map((p) => ({ ...p })),
+      firePuddles: Array.from(this.firePuddles.values()).map((p) => ({ ...p })),
+    };
+  }
+
+  public stop() {
+    if (this.loopId) {
+      clearInterval(this.loopId);
+      this.loopId = null;
+    }
+  }
+
+  public getHumanCount(): number {
+    let count = 0;
+    this.players.forEach((p) => {
+      if (!p.isBot) count++;
+    });
+    return count;
+  }
+
+  public syncBotsForRoom() {
+    let humanCount = 0;
+    const botIds: string[] = [];
+
+    this.players.forEach((p, id) => {
+      if (p.isBot) botIds.push(id);
+      else humanCount++;
+    });
+
+    const rawTargetBots = this.isPrivateRoom
+      ? GAME_CONSTANTS.PRIVATE_BOT_COUNT
+      : Math.min(4, Math.max(0, 5 - humanCount));
+    const maxBotAllowed = Math.max(0, GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM - humanCount);
+    const desiredBots = Math.min(rawTargetBots, maxBotAllowed);
+
+    while (botIds.length > desiredBots) {
+      const removeId = botIds.pop();
+      if (removeId) {
+        this.players.delete(removeId);
+        this.cooldowns.delete(removeId);
+        this.botTargetAngles.delete(removeId);
+      }
+    }
+
+    while (botIds.length < desiredBots) {
+      const idx = this.botCounter++;
+      const botId = `bot_${idx}`;
+      if (this.players.has(botId)) continue;
+
       const botSpawn = this.getFarthestSpawnPoint(botId);
       const bot: PlayerNetState = {
         id: botId,
         deviceId: botId,
-        name: `${botNames[i % botNames.length]} #${i + 1}`,
-        characterId: i % 2 === 0 ? 'robo_z' : 'ninja_kaito',
-        colorVariant: i % 3,
+        name: `${BOT_NAMES[(idx - 1) % BOT_NAMES.length]} #${idx}`,
+        characterId: idx % 2 === 1 ? 'robo_z' : 'ninja_kaito',
+        colorVariant: (idx - 1) % 3,
         x: botSpawn.x,
         z: botSpawn.z,
         rotation: Math.random() * Math.PI * 2,
@@ -159,7 +286,7 @@ export class LocalArenaSimulator {
         hp: GAME_CONSTANTS.MAX_HP,
         maxHp: GAME_CONSTANTS.MAX_HP,
         lives: 2,
-        selectedWeapon: botWeapons[i % botWeapons.length],
+        selectedWeapon: BOT_WEAPONS[(idx - 1) % BOT_WEAPONS.length],
         statusEffect: 'none',
         statusEffectTimer: 0,
         isShielded: false,
@@ -173,7 +300,7 @@ export class LocalArenaSimulator {
       };
       this.players.set(botId, bot);
       this.cooldowns.set(botId, {
-        lastAttackTime: Date.now() + Math.random() * 1600,
+        lastAttackTime: Date.now() + Math.random() * 1400,
         lastBurnTickTime: 0,
         lastMudTickTime: 0,
         freezeImmunityTimer: 0,
@@ -181,35 +308,141 @@ export class LocalArenaSimulator {
         spawnX: botSpawn.x,
         spawnZ: botSpawn.z,
       });
+      botIds.push(botId);
+    }
+  }
+
+  public addRemotePlayer(options: {
+    id: string;
+    deviceId: string;
+    name: string;
+    characterId: string;
+    colorVariant: number;
+    selectedWeapon: WeaponType;
+  }): PlayerNetState | null {
+    const existing = this.players.get(options.id);
+    if (existing) {
+      existing.name = options.name || existing.name;
+      existing.characterId = options.characterId || existing.characterId;
+      existing.colorVariant = options.colorVariant ?? existing.colorVariant;
+      if (options.selectedWeapon && WEAPONS[options.selectedWeapon]) {
+        existing.selectedWeapon = options.selectedWeapon;
+      }
+      return existing;
     }
 
-    this.lastTickAt = Date.now();
-    this.loopId = setInterval(() => this.tick(), 40);
+    // Jika room penuh (20), coba keluarkan bot terlebih dahulu agar pemain asli bisa masuk
+    if (this.players.size >= GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM) {
+      let removedBot = false;
+      for (const [pid, p] of this.players.entries()) {
+        if (p.isBot) {
+          this.players.delete(pid);
+          this.cooldowns.delete(pid);
+          this.botTargetAngles.delete(pid);
+          removedBot = true;
+          break;
+        }
+      }
+      if (!removedBot && this.players.size >= GAME_CONSTANTS.MAX_PLAYERS_PER_ROOM) {
+        return null;
+      }
+    }
+
+    const spawn = this.getFarthestSpawnPoint(options.id);
+    const remotePlayer: PlayerNetState = {
+      id: options.id,
+      deviceId: options.deviceId || options.id,
+      name: options.name || 'Pemain',
+      characterId: options.characterId || 'budi_petualang',
+      colorVariant: options.colorVariant ?? 0,
+      x: spawn.x,
+      z: spawn.z,
+      rotation: 0,
+      vx: 0,
+      vz: 0,
+      hp: GAME_CONSTANTS.MAX_HP,
+      maxHp: GAME_CONSTANTS.MAX_HP,
+      lives: GAME_CONSTANTS.STARTING_LIVES,
+      selectedWeapon: WEAPONS[options.selectedWeapon] ? options.selectedWeapon : 'bom',
+      statusEffect: 'none',
+      statusEffectTimer: 0,
+      isShielded: true,
+      shieldTimer: GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS,
+      shieldActivated: false,
+      isHiddenInGrass: false,
+      isDead: false,
+      kills: 0,
+      ping: 24,
+      isBot: false,
+    };
+
+    this.players.set(options.id, remotePlayer);
+    this.cooldowns.set(options.id, {
+      lastAttackTime: 0,
+      lastBurnTickTime: 0,
+      lastMudTickTime: 0,
+      freezeImmunityTimer: 0,
+      grassRevealUntil: 0,
+      spawnX: spawn.x,
+      spawnZ: spawn.z,
+    });
+
+    this.syncBotsForRoom();
+    this.callbacks.onSync();
+    return remotePlayer;
+  }
+
+  public removeRemotePlayer(playerId: string) {
+    if (!playerId || playerId === this.localPlayerId) return;
+    if (!this.players.has(playerId)) return;
+    this.players.delete(playerId);
+    this.cooldowns.delete(playerId);
+    this.syncBotsForRoom();
     this.callbacks.onSync();
   }
 
-  public stop() {
-    if (this.loopId) {
-      clearInterval(this.loopId);
-      this.loopId = null;
-    }
+  public handleLocalInput(moveX: number, moveZ: number, aimAngle: number, attack: boolean) {
+    this.handlePlayerInput(this.localPlayerId, moveX, moveZ, aimAngle, attack);
   }
 
-  public handleLocalInput(moveX: number, moveZ: number, aimAngle: number, attack: boolean) {
-    const player = this.players.get(this.localPlayerId);
-    if (!player || player.isDead || player.statusEffect === 'frozen') return;
+  public handlePlayerInput(
+    playerId: string,
+    moveX: number,
+    moveZ: number,
+    aimAngle: number,
+    attack: boolean,
+    seq?: number
+  ) {
+    const player = this.players.get(playerId);
+    if (!player) return;
+
+    if (typeof seq === 'number' && Number.isFinite(seq)) {
+      player.lastProcessedSeq = seq;
+    }
+
+    if (player.isDead || player.statusEffect === 'frozen') {
+      player.vx = 0;
+      player.vz = 0;
+      return;
+    }
 
     const rawAim = Number.isFinite(aimAngle) ? aimAngle : player.rotation;
     player.rotation = rawAim;
 
-    const mag = Math.hypot(moveX, moveZ);
+    const safeMoveX = Number.isFinite(moveX) ? Math.max(-1.5, Math.min(1.5, moveX)) : 0;
+    const safeMoveZ = Number.isFinite(moveZ) ? Math.max(-1.5, Math.min(1.5, moveZ)) : 0;
+
+    const mag = Math.hypot(safeMoveX, safeMoveZ);
     if (mag > 0.05) {
       const speed =
         player.statusEffect === 'slowed'
           ? GAME_CONSTANTS.PLAYER_SLOW_SPEED
           : GAME_CONSTANTS.PLAYER_SPEED;
-      player.vx = (moveX / Math.max(1, mag)) * speed;
-      player.vz = (moveZ / Math.max(1, mag)) * speed;
+      player.vx = (safeMoveX / Math.max(1, mag)) * speed;
+      player.vz = (safeMoveZ / Math.max(1, mag)) * speed;
+      if (player.isShielded && !player.shieldActivated) {
+        player.shieldActivated = true;
+      }
     } else {
       player.vx = 0;
       player.vz = 0;
@@ -217,32 +450,39 @@ export class LocalArenaSimulator {
 
     if (attack && player.lives > 0) {
       const now = Date.now();
-      const cd = this.cooldowns.get(this.localPlayerId);
+      const cd = this.cooldowns.get(playerId);
       const weapon = WEAPONS[player.selectedWeapon as WeaponType] || WEAPONS.bom;
       if (cd && now - cd.lastAttackTime >= weapon.cooldown * 1000) {
         cd.lastAttackTime = now;
         cd.grassRevealUntil = now + GAME_CONSTANTS.GRASS_REVEAL_SECONDS * 1000;
-        this.spawnProjectile(this.localPlayerId, player.selectedWeapon, player.x, player.z, rawAim);
+        player.lastAttackAt = now;
+        this.spawnProjectile(playerId, player.selectedWeapon, player.x, player.z, rawAim);
       }
     }
   }
 
   public refillLocalLife(newLives: number) {
-    const player = this.players.get(this.localPlayerId);
+    this.refillPlayerLife(this.localPlayerId, newLives);
+  }
+
+  public refillPlayerLife(playerId: string, newLives: number) {
+    const player = this.players.get(playerId);
     if (!player) return;
     player.lives = Math.min(GAME_CONSTANTS.MAX_LIVES, Math.max(0, newLives));
     if (player.isDead && player.lives > 0) {
-      const spawn = this.getFarthestSpawnPoint();
+      const spawn = this.getFarthestSpawnPoint(playerId);
       player.x = spawn.x;
       player.z = spawn.z;
       player.vx = 0;
       player.vz = 0;
       player.hp = GAME_CONSTANTS.MAX_HP;
       player.isDead = false;
+      player.statusEffect = 'none';
+      player.statusEffectTimer = 0;
       player.isShielded = true;
       player.shieldTimer = GAME_CONSTANTS.RESPAWN_SHIELD_SECONDS;
       player.shieldActivated = false;
-      const cd = this.cooldowns.get(this.localPlayerId);
+      const cd = this.cooldowns.get(playerId);
       if (cd) {
         cd.spawnX = spawn.x;
         cd.spawnZ = spawn.z;
@@ -252,15 +492,23 @@ export class LocalArenaSimulator {
   }
 
   public changeLocalWeapon(newWeapon: WeaponType) {
-    const player = this.players.get(this.localPlayerId);
-    if (!player) return;
+    this.changePlayerWeapon(this.localPlayerId, newWeapon);
+  }
+
+  public changePlayerWeapon(playerId: string, newWeapon: WeaponType) {
+    const player = this.players.get(playerId);
+    if (!player || !WEAPONS[newWeapon]) return;
     player.selectedWeapon = newWeapon;
     this.callbacks.onSync();
   }
 
   public sendEmoji(emoji: string) {
-    const player = this.players.get(this.localPlayerId);
-    if (!player) return;
+    this.sendPlayerEmoji(this.localPlayerId, emoji);
+  }
+
+  public sendPlayerEmoji(playerId: string, emoji: string) {
+    const player = this.players.get(playerId);
+    if (!player || !emoji) return;
     player.activeEmoji = emoji;
     player.emojiTimer = 3.0;
     this.callbacks.onSync();
@@ -294,7 +542,7 @@ export class LocalArenaSimulator {
     this.projectiles.set(id, proj);
   }
 
-  private tick() {
+  public tick() {
     const now = Date.now();
     const dt = Math.min(0.06, Math.max(0.01, (now - this.lastTickAt) / 1000));
     this.lastTickAt = now;
@@ -360,20 +608,37 @@ export class LocalArenaSimulator {
         }
       }
 
-      // Gerak bot (pemain lokal sudah diprediksi 60fps oleh NetworkManager.stepLocalPrediction)
-      if (player.isBot && !player.isDead && player.statusEffect !== 'frozen') {
-        this.updateBot(player, id, now);
-        const nextX = player.x + player.vx * dt;
-        const nextZ = player.z + player.vz * dt;
-        const col = checkArenaCollision(nextX, nextZ, GAME_CONSTANTS.PLAYER_RADIUS);
-        if (!col.collided) {
-          player.x = nextX;
-          player.z = nextZ;
-        } else {
-          player.x = nextX + col.normalX * col.penetration;
-          player.z = nextZ + col.normalZ * col.penetration;
-          // Jika bot menabrak dinding saat patroli, balik arah halus
-          this.botTargetAngles.set(id, Math.atan2(col.normalX, col.normalZ) + (Math.random() - 0.5) * 0.8);
+      // Gerak bot + pemain jarak jauh (pemain lokal browser sudah diprediksi 60fps oleh NetworkManager.stepLocalPrediction)
+      if (!player.isDead && player.statusEffect !== 'frozen') {
+        if (player.isBot) {
+          this.updateBot(player, id, now);
+          const nextX = player.x + player.vx * dt;
+          const nextZ = player.z + player.vz * dt;
+          const col = checkArenaCollision(nextX, nextZ, GAME_CONSTANTS.PLAYER_RADIUS);
+          if (!col.collided) {
+            player.x = nextX;
+            player.z = nextZ;
+          } else {
+            player.x = nextX + col.normalX * col.penetration;
+            player.z = nextZ + col.normalZ * col.penetration;
+            this.botTargetAngles.set(
+              id,
+              Math.atan2(col.normalX, col.normalZ) + (Math.random() - 0.5) * 0.8
+            );
+          }
+        } else if (id !== this.localPlayerId || this.simulateLocalPhysics) {
+          if (Math.hypot(player.vx, player.vz) > 0.01) {
+            const nextX = player.x + player.vx * dt;
+            const nextZ = player.z + player.vz * dt;
+            const col = checkArenaCollision(nextX, nextZ, GAME_CONSTANTS.PLAYER_RADIUS);
+            if (!col.collided) {
+              player.x = nextX;
+              player.z = nextZ;
+            } else {
+              player.x = nextX + col.normalX * col.penetration;
+              player.z = nextZ + col.normalZ * col.penetration;
+            }
+          }
         }
       }
 
@@ -486,7 +751,10 @@ export class LocalArenaSimulator {
       let hit = false;
       this.players.forEach((target, targetId) => {
         if (hit || targetId === proj.shooterId || target.isDead || target.isShielded) return;
-        if (distance2D(proj.x, proj.z, target.x, target.z) <= GAME_CONSTANTS.PLAYER_RADIUS + GAME_CONSTANTS.PROJECTILE_HIT_RADIUS_BONUS) {
+        if (
+          distance2D(proj.x, proj.z, target.x, target.z) <=
+          GAME_CONSTANTS.PLAYER_RADIUS + GAME_CONSTANTS.PROJECTILE_HIT_RADIUS_BONUS
+        ) {
           hit = true;
           this.handleHitPlayer(proj, target, targetId);
           this.projectiles.delete(id);
@@ -599,6 +867,8 @@ export class LocalArenaSimulator {
     if (target.hp <= 0) {
       target.lives = Math.max(0, target.lives - 1);
       target.isDead = true;
+      target.vx = 0;
+      target.vz = 0;
       target.statusEffect = 'none';
       target.statusEffectTimer = 0;
 
@@ -622,7 +892,7 @@ export class LocalArenaSimulator {
         setTimeout(() => {
           const p = this.players.get(target.id);
           if (!p || p.lives <= 0) return;
-          const spawn = this.getFarthestSpawnPoint();
+          const spawn = this.getFarthestSpawnPoint(target.id);
           p.x = spawn.x;
           p.z = spawn.z;
           p.vx = 0;
@@ -639,8 +909,13 @@ export class LocalArenaSimulator {
           }
           this.callbacks.onSync();
         }, 1800);
-      } else if (target.id === this.localPlayerId) {
-        this.callbacks.onLivesDepleted();
+      } else {
+        if (target.id === this.localPlayerId) {
+          this.callbacks.onLivesDepleted();
+        }
+        if (this.callbacks.onPlayerLivesDepleted) {
+          this.callbacks.onPlayerLivesDepleted(target.id);
+        }
       }
     }
   }

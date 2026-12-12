@@ -147,20 +147,259 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ArenaRoom": {
+      "title": "ArenaRoom",
+      "description": "Direktori ruang arena multiplayer aktif (publik shard maupun kode unik privat) untuk koneksi WebRTC lintas perangkat di Vercel/static hosting.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Kode unik ruang atau shard publik (misal K7M9P2 atau PUB_01).",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9_]+$"
+        },
+        "hostPeerId": {
+          "type": "string",
+          "description": "ID sesi peer host otoritatif ruangan.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Nama panggilan host ruang.",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "isPrivate": {
+          "type": "boolean",
+          "description": "Penanda apakah room privat berkode unik atau shard publik."
+        },
+        "status": {
+          "type": "string",
+          "description": "Status ruang aktif atau sudah ditutup.",
+          "enum": ["open", "closed"]
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Jumlah pemain manusia aktif di dalam room (0-20)."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Batas maksimal pemain per room (20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server pembuatan room."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server pembaruan terakhir (heartbeat host)."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostPeerId",
+        "hostName",
+        "isPrivate",
+        "status",
+        "playerCount",
+        "maxPlayers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArenaSignal": {
+      "title": "ArenaSignal",
+      "description": "Sinyal handshake WebRTC SDP (offer/answer) antara guest dan host room.",
+      "type": "object",
+      "properties": {
+        "guestPeerId": {
+          "type": "string",
+          "description": "ID sesi guest yang bergabung.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostPeerId": {
+          "type": "string",
+          "description": "ID sesi host tujuan koneksi.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Nama panggilan guest.",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "offerSdp": {
+          "type": "string",
+          "description": "String SDP Offer WebRTC (dengan ICE candidates tertanam).",
+          "maxLength": 20000
+        },
+        "answerSdp": {
+          "type": "string",
+          "description": "String SDP Answer WebRTC dari host.",
+          "maxLength": 20000
+        },
+        "status": {
+          "type": "string",
+          "description": "Status handshake sinyal.",
+          "enum": ["offering", "answered", "connected", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "guestPeerId",
+        "hostPeerId",
+        "guestName",
+        "offerSdp",
+        "answerSdp",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArenaRelayInput": {
+      "title": "ArenaRelayInput",
+      "description": "Cadangan input pemain apabila jaringan NAT memblokir WebRTC P2P.",
+      "type": "object",
+      "properties": {
+        "peerId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "characterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colorVariant": {
+          "type": "integer"
+        },
+        "selectedWeapon": {
+          "type": "string",
+          "enum": ["bom", "es", "api", "batu", "lumpur", "petir"]
+        },
+        "moveX": { "type": "number" },
+        "moveZ": { "type": "number" },
+        "aimAngle": { "type": "number" },
+        "attackSeq": { "type": "integer" },
+        "swapWeaponSeq": { "type": "integer" },
+        "refillLifeSeq": { "type": "integer" },
+        "refillLives": { "type": "integer" },
+        "emoji": { "type": "string", "maxLength": 8 },
+        "emojiSeq": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "peerId",
+        "deviceId",
+        "name",
+        "characterId",
+        "colorVariant",
+        "selectedWeapon",
+        "moveX",
+        "moveZ",
+        "aimAngle",
+        "attackSeq",
+        "swapWeaponSeq",
+        "refillLifeSeq",
+        "refillLives",
+        "emoji",
+        "emojiSeq",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "ArenaRelayState": {
+      "title": "ArenaRelayState",
+      "description": "Cadangan sinkronisasi state room dari host untuk peer di balik firewall ketat.",
+      "type": "object",
+      "properties": {
+        "hostPeerId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9_]+$"
+        },
+        "seq": { "type": "integer" },
+        "players": { "type": "array" },
+        "projectiles": { "type": "array" },
+        "puddles": { "type": "array" },
+        "events": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostPeerId",
+        "roomCode",
+        "seq",
+        "players",
+        "projectiles",
+        "puddles",
+        "events",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
+      "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Profil pribadi pemain yang menyimpan kustomisasi dan progres akun per UID."
     },
     "/leaderboard/{entryId}": {
-      "schema": {
-        "$ref": "#/entities/LeaderboardEntry"
-      },
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Papan skor publik non-PII (ID dokumen sama dengan UID pemilik) untuk menampilkan peringkat teratas."
+    },
+    "/arena_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/ArenaRoom" },
+      "description": "Direktori ruang arena aktif untuk koneksi WebRTC P2P dan relay cadangan lintas perangkat."
+    },
+    "/arena_rooms/{roomCode}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/ArenaSignal" },
+      "description": "Dokumen handshake WebRTC Offer/Answer antara guest dan host."
+    },
+    "/arena_rooms/{roomCode}/relay_inputs/{peerId}": {
+      "schema": { "$ref": "#/entities/ArenaRelayInput" },
+      "description": "Input pemain cadangan saat peer berada di balik NAT ketat tanpa WebRTC P2P."
+    },
+    "/arena_rooms/{roomCode}/relay_state/{stateId}": {
+      "schema": { "$ref": "#/entities/ArenaRelayState" },
+      "description": "Snapshot state arena cadangan dari host untuk peer mode relay."
     }
   }
 }
